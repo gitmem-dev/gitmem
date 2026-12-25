@@ -124,7 +124,6 @@ const ALLOWED_DIRECT_READS: Record<string, { reads: DirectRead[]; why: string }>
   "services/config.ts": { reads: ["url"], why: "search-mode detection from the URL's shape; no key" },
   "lib/telemetry.ts": { reads: ["url"], why: "the free/pro label on telemetry events; no key" },
   "commands/activate.ts": { reads: ["file"], why: "saves what it resolved and offers to keep the saved values" },
-  "commands/deactivate.ts": { reads: ["file"], why: "removes the saved values" },
 };
 
 describe("only getProConfig() reads the Supabase key (guard)", () => {

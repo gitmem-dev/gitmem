@@ -4,7 +4,7 @@
  * Verifies what activate leaves on disk and prints, not the order of its steps:
  * - config.json is written owner-only (0600), an older open file is tightened
  *   and the command says so, and a chmod failure warns without stopping
- * - OPENROUTER_BASE_URL is never saved
+ * - OPENROUTER_BASE_URL and GITMEM_LICENSE_URL are never saved
  * - --no-save-keys writes none of the credentials, keeps what is already there,
  *   and is accepted before or after the license key
  * - without the option the credentials are saved as before
@@ -70,7 +70,7 @@ describe("activate command", () => {
     fs.mkdirSync(WORK_DIR, { recursive: true });
 
     for (const name of ["GITMEM_API_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "OPENROUTER_API_KEY",
-      "OPENROUTER_BASE_URL", "DATABASE_URL", "SUPABASE_ACCESS_TOKEN"]) {
+      "OPENROUTER_BASE_URL", "GITMEM_LICENSE_URL", "DATABASE_URL", "SUPABASE_ACCESS_TOKEN"]) {
       vi.stubEnv(name, undefined);
     }
     for (const [name, value] of Object.entries(ENV_VALUES)) vi.stubEnv(name, value);
@@ -145,6 +145,17 @@ describe("activate command", () => {
     expect(fs.readFileSync(configPath, "utf-8")).not.toContain("gw.example");
   });
 
+  it("never saves GITMEM_LICENSE_URL, with or without --no-save-keys", async () => {
+    vi.stubEnv("GITMEM_LICENSE_URL", "http://127.0.0.1:8787/license-gw");
+
+    await main([]);
+    expect(fs.readFileSync(configPath, "utf-8")).not.toContain("license-gw");
+
+    fs.rmSync(configPath, { force: true });
+    await main(["--no-save-keys"]);
+    expect(fs.readFileSync(configPath, "utf-8")).not.toContain("license-gw");
+  });
+
   describe("--no-save-keys", () => {
     it("writes none of the credentials, only install_id, and says so (AC-30.1)", async () => {
       await main(["--no-save-keys"]);
@@ -174,7 +185,7 @@ describe("activate command", () => {
       for (const key of CREDENTIAL_KEYS.filter((k) => k !== "api_key")) expect(config).not.toHaveProperty(key);
     });
 
-    it("says which earlier keys are still in the file and that deactivate removes them", async () => {
+    it("says which earlier keys are still in the file and that deactivate --keys-only removes them", async () => {
       fs.writeFileSync(
         configPath,
         JSON.stringify({ api_key: "gitmem_dev_old", supabase_key: "eyJ-old-service-role" }),
@@ -184,7 +195,7 @@ describe("activate command", () => {
 
       expect(out).toContain("Credentials not saved");
       expect(out).toContain(`api_key, supabase_key from an earlier activate are still in ${configPath}`);
-      expect(out).toContain("npx gitmem-mcp deactivate");
+      expect(out).toContain("Run: npx gitmem-mcp deactivate --keys-only to remove them");
       expect(out).not.toContain("gitmem_dev_old");
       expect(out).not.toContain("eyJ-old-service-role");
     });

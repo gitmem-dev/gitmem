@@ -33,6 +33,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that holds the real keys, with `activate --no-save-keys`: the paths and headers a gateway has to handle, why to set
   `GITMEM_SEARCH_MODE`, and that every gitmem process on a licensed machine sends the machine's own install id, since
   one machine is one activation.
+- **`deactivate --keys-only` removes the saved keys without releasing the device.** It removes `api_key`,
+  `supabase_url`, `supabase_key`, `openrouter_key` and `database_url` from `config.json`, as `deactivate` does, keeps
+  every other field, and deletes `license-cache.json` (it holds the first 16 characters of the license key), but makes
+  no request to the license server, so the device stays registered and a later `activate` carries on where it was.
+  gitmem then reads the license key and credentials from the environment only. It prints key names, never values, and
+  leaves a `config.json` with none of the keys untouched. Use it when the keys move to a secret manager.
+
+### Changed
+
+- **`activate --no-save-keys` now points at `deactivate --keys-only`** when earlier keys are still in `config.json`,
+  which removes them and keeps the device registered. It pointed at `deactivate`, which also releases the device.
+- **`deactivate` refuses an option it does not know**, with exit 1, before it changes or sends anything. It used to
+  ignore its arguments, so a misspelt `--keys-only` would have released the device.
 
 ## [1.11.5] - 2026-11-22
 

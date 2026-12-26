@@ -7,17 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+## [1.12.0] - 2026-12-26
 
-- **Transcript search, transcript indexing at `session_close`, the decay refresh at `session_start` and `gitmem check`
-  find the Supabase URL and key where the rest of gitmem does.** They read the environment only, and all but the decay
-  refresh read only `SUPABASE_SERVICE_ROLE_KEY`. So with the values in `config.json` (where `activate` saves them),
-  recall worked while these failed, and recall's "dismissed N/M times" note, which shares the decay refresh's settings,
-  never appeared; with the key in `SUPABASE_KEY`, transcript search, transcript indexing and `gitmem check` failed.
-  They now read the environment first (`SUPABASE_SERVICE_ROLE_KEY`, then `SUPABASE_KEY`) and then `config.json`, like
-  the rest of gitmem. With `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` set, nothing changes. One message changes:
-  on a Pro tier with no Supabase URL anywhere, `gitmem check`'s Supabase check still fails, but its error now reads
-  `Failed to parse URL from /rest/v1/...` where it read `Failed to parse URL from undefined/rest/v1/...`.
+Contributed by Tyler (TenTides) in pull requests #82, #83 and #84.
 
 ### Added
 
@@ -28,24 +20,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   http(s) URL, or has a username, password, query or fragment in it, is refused with a warning, and no license check is
   made: the license counts as invalid (the server runs on the free tier, `activate` stops). It never falls back to
   gitmem's license server. A plain `http` base on a non-local host works but warns once. A cached license answer now
-  counts only for the URL that gave it. `deactivate` always uses gitmem's license server.
+  counts only for the URL that gave it. `deactivate` always uses gitmem's license server. (#82)
 - **The Pro setup guide explains routing Supabase calls, OpenRouter calls and the license check through a gateway**
   that holds the real keys, with `activate --no-save-keys`: the paths and headers a gateway has to handle, why to set
   `GITMEM_SEARCH_MODE`, and that every gitmem process on a licensed machine sends the machine's own install id, since
-  one machine is one activation.
+  one machine is one activation. (#82)
 - **`deactivate --keys-only` removes the saved keys without releasing the device.** It removes `api_key`,
   `supabase_url`, `supabase_key`, `openrouter_key` and `database_url` from `config.json`, as `deactivate` does, keeps
   every other field, and deletes `license-cache.json` (it holds the first 16 characters of the license key), but makes
   no request to the license server, so the device stays registered and a later `activate` carries on where it was.
   gitmem then reads the license key and credentials from the environment only. It prints key names, never values, and
-  leaves a `config.json` with none of the keys untouched. Use it when the keys move to a secret manager.
+  leaves a `config.json` with none of the keys untouched. Use it when the keys move to a secret manager. (#83)
 
 ### Changed
 
 - **`activate --no-save-keys` now points at `deactivate --keys-only`** when earlier keys are still in `config.json`,
-  which removes them and keeps the device registered. It pointed at `deactivate`, which also releases the device.
+  which removes them and keeps the device registered. It pointed at `deactivate`, which also releases the device. (#83)
 - **`deactivate` refuses an option it does not know**, with exit 1, before it changes or sends anything. It used to
-  ignore its arguments, so a misspelt `--keys-only` would have released the device.
+  ignore its arguments, so a misspelt `--keys-only` would have released the device. (#83)
+
+### Fixed
+
+- **Transcript search, transcript indexing at `session_close`, the decay refresh at `session_start` and `gitmem check`
+  find the Supabase URL and key where the rest of gitmem does.** They read the environment only, and all but the decay
+  refresh read only `SUPABASE_SERVICE_ROLE_KEY`. So with the values in `config.json` (where `activate` saves them),
+  recall worked while these failed, and recall's "dismissed N/M times" note, which shares the decay refresh's settings,
+  never appeared; with the key in `SUPABASE_KEY`, transcript search, transcript indexing and `gitmem check` failed.
+  They now read the environment first (`SUPABASE_SERVICE_ROLE_KEY`, then `SUPABASE_KEY`) and then `config.json`, like
+  the rest of gitmem. With `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` set, nothing changes. One message changes:
+  on a Pro tier with no Supabase URL anywhere, `gitmem check`'s Supabase check still fails, but its error now reads
+  `Failed to parse URL from /rest/v1/...` where it read `Failed to parse URL from undefined/rest/v1/...`. (#84)
 
 ## [1.11.5] - 2026-11-22
 

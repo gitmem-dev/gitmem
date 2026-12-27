@@ -206,6 +206,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Publishes with npm trusted publishing: npm swaps this job's GitHub identity
+  # for a short-lived token, so no npm token is stored in this repository.
+  # npmjs.com trusts gitmem-dev/gitmem + the filename ci.yml, so renaming this
+  # file breaks publishing until the trusted publisher is recreated there.
   publish:
     needs: [build, hooks-without-jq, hooks-macos, venue-gate]
     runs-on: ubuntu-latest
@@ -213,18 +217,18 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write   # npm trusted publishing
 
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24   # trusted publishing needs Node 22.14+ and npm 11.5.1+
           registry-url: https://registry.npmjs.org
-          cache: npm
 
       - run: npm ci --legacy-peer-deps
       - run: npm run build
-      - run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Verbose, because npm reports a failed identity exchange only at that
+      # level. Without it, all the log shows is a 404 from the registry.
+      - run: npm publish --loglevel verbose

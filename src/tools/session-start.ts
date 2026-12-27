@@ -962,6 +962,8 @@ function formatStartDisplay(result: SessionStartResult, displayInfoMap?: Map<str
   const parts = [result.session_id, result.agent];
   if (result.project) parts.push(result.project);
   visual.push(dimText(parts.join(" · ")));
+  // GIT-139: which store is being read, on every start.
+  visual.push(dimText(`store: ${getGitmemDir()}`));
 
   // GIT-86: resumed without a project — say which one, so a chat that meant a
   // different project is not silently working in this one.
@@ -1012,9 +1014,12 @@ function formatStartDisplay(result: SessionStartResult, displayInfoMap?: Map<str
       visual.push(dimText(`  ${root}`));
       visual.push(dimText(`    holds: ${held || "no countable records"}`));
     }
-    visual.push(dimText(`  gitmem reads ${getGitmemDir()} regardless of directory (1.8.0).`));
-    visual.push(dimText(`  Nothing was moved or deleted. Copy it in:`));
-    visual.push(dimText(`    npx gitmem-mcp migrate-root --dry-run`));
+    // GIT-139: either command ends this notice. With several stores both need --from.
+    const from = stranded.length > 1 ? " --from <path>" : "";
+    visual.push(dimText(`  gitmem reads ${getGitmemDir()} regardless of directory.`));
+    visual.push(dimText(`  Nothing was moved or deleted. Either of these ends this notice:`));
+    visual.push(dimText(`    Copy it in:    npx gitmem-mcp migrate-root${from}  (preview with --dry-run)`));
+    visual.push(dimText(`    Leave it out:  npx gitmem-mcp migrate-root --dismiss${from}`));
     visual.push(dimText(`  Or keep using that store:  set GITMEM_DIR=<path>`));
   }
 

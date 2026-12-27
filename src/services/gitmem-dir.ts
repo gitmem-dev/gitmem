@@ -214,6 +214,19 @@ export function sameDirectory(a: string, b: string): boolean {
   return canonicalPath(a) === canonicalPath(b);
 }
 
+/**
+ * GIT-139: written into a project store once the user has dealt with it, so the
+ * "NOT being read" notice ends. migrate-root writes the first after it has
+ * checked the copy; `migrate-root --dismiss` writes the second.
+ */
+export const MIGRATED_MARKER = "migrated-to.json";
+export const DISMISSED_MARKER = "ignore-stranded.json";
+
+/** GIT-139: the user migrated this store, or asked not to hear about it again. */
+export function isSettledRoot(root: string): boolean {
+  return [MIGRATED_MARKER, DISMISSED_MARKER].some((m) => fs.existsSync(path.join(root, m)));
+}
+
 export function findStrandedProjectRoots(): string[] {
   try {
     // A root is only stranded if it is not the one being read: neither the
@@ -225,7 +238,11 @@ export function findStrandedProjectRoots(): string[] {
     const fsRoot = path.parse(dir).root;
     while (dir !== fsRoot) {
       const candidate = path.join(dir, ".gitmem");
-      if (!readRoots.some((r) => sameDirectory(candidate, r)) && isLiveGitmemRoot(candidate)) stranded.push(candidate);
+      if (
+        !isSettledRoot(candidate) &&
+        !readRoots.some((r) => sameDirectory(candidate, r)) &&
+        isLiveGitmemRoot(candidate)
+      ) stranded.push(candidate);
       dir = path.dirname(dir);
     }
     return stranded;
@@ -256,7 +273,8 @@ function warnAboutStrandedProjectRoots(home: string): void {
       `[gitmem-dir] Project-scoped .gitmem found with live state, NOT being used: ` +
       `${stranded.join(", ")}. gitmem now resolves ${home} regardless of cwd, so every ` +
       `process in a session agrees on one store (GIT-91). To use a project-scoped root, ` +
-      `set GITMEM_DIR=<path> explicitly. Nothing has been moved or deleted.`
+      `set GITMEM_DIR=<path> explicitly. Nothing has been moved or deleted. To copy it in: ` +
+      `npx gitmem-mcp migrate-root. To end this notice without copying: npx gitmem-mcp migrate-root --dismiss.`
     );
   } catch {
     // Diagnostics must never break resolution.

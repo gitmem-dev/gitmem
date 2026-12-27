@@ -14,9 +14,12 @@
  *
  * Design constraints, in order of importance:
  *
- *   COPY, NEVER MOVE. The source is left byte-for-byte intact. If this command
- *   is wrong about anything, the user still has their data where it was. Moving
- *   would make a bad merge unrecoverable.
+ *   COPY, NEVER MOVE. The source's files are left byte-for-byte intact. If this
+ *   command is wrong about anything, the user still has their data where it was.
+ *   Moving would make a bad merge unrecoverable. One file is added to the source:
+ *   migrated-to.json, once the copy has been checked, so session_start stops
+ *   reporting a store the user dealt with (GIT-139). --dismiss adds
+ *   ignore-stranded.json instead and copies nothing.
  *
  *   NEVER OVERWRITE a non-memory file. One that already exists at the
  *   destination wins; the destination is the live store.
@@ -40,7 +43,13 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { findStrandedProjectRoots, getHomeGitmemDir, sameDirectory } from "../services/gitmem-dir.js";
+import {
+  DISMISSED_MARKER,
+  MIGRATED_MARKER,
+  findStrandedProjectRoots,
+  getHomeGitmemDir,
+  sameDirectory,
+} from "../services/gitmem-dir.js";
 import { writePrivateFileSync } from "../services/private-file.js";
 
 /** Memory files merged by record id instead of skipped (GIT-100). */
@@ -69,6 +78,10 @@ interface MigrationPlan {
   /** Where the destination's memory files were backed up, when anything was written. */
   backup?: string;
   conflicts_file?: string;
+  /** migrated-to.json in the source, when this run wrote it (GIT-139). */
+  marker?: string;
+  /** Why the source was not marked although no file failed. */
+  marker_error?: string;
 }
 
 type MemoryRecord = Record<string, unknown> & { id: string };
@@ -166,7 +179,8 @@ export function findProjectRoots(): string[] {
 }
 
 const isPerInstall = (relative: string, name: string) =>
-  relative === "" && (name === "cache" || name === "license-cache.json" || name === "backups" || name === CONFLICTS_FILE);
+  relative === "" &&
+  ["cache", "license-cache.json", "backups", CONFLICTS_FILE, MIGRATED_MARKER, DISMISSED_MARKER].includes(name);
 
 const isMergedFile = (relative: string, name: string) =>
   relative === "" && (MERGED_FILES as readonly string[]).includes(name);
@@ -239,7 +253,73 @@ function loadConflicts(file: string): ConflictEntry[] {
 
 const conflictKey = (c: Omit<ConflictEntry, "logged_at">) => `${c.file}\n${c.id}\n${stable(c.lost_record)}`;
 
+/**
+ * GIT-139: read back what this run reports before calling the source migrated.
+ * Returns the first thing that did not arrive, or null.
+ */
+function findMissing(plan: MigrationPlan): string | null {
+  for (const rel of plan.copied) {
+    try {
+      const original = fs.readFileSync(path.join(plan.source, rel));
+      const copy = fs.readFileSync(path.join(plan.destination, rel));
+      if (!original.equals(copy)) return `${rel} differs from its copy`;
+    } catch (e) {
+      return `${rel} could not be read back (${e instanceof Error ? e.message : String(e)})`;
+    }
+  }
+  for (const { file } of plan.merged) {
+    const d = readRecords(path.join(plan.destination, file));
+    const s = readRecords(path.join(plan.source, file));
+    if (!d.ok || !s.ok) return `${file} could not be read back`;
+    const ids = new Set(d.records.map((r) => r.id));
+    const lost = s.records.filter((r) => !ids.has(r.id)).length;
+    if (lost > 0) return `${lost} record(s) of ${file} are not in the destination`;
+  }
+  return null;
+}
+
+/** Copy or merge a store, then mark the source once everything arrived (GIT-139). */
 export function migrateRoot(source: string, destination: string, dryRun: boolean): MigrationPlan {
+  const plan = copyAndMerge(source, destination, dryRun);
+  if (dryRun || plan.failed.length > 0) return plan;
+
+  const missing = findMissing(plan);
+  if (missing) return { ...plan, marker_error: missing };
+
+  const marker = path.join(source, MIGRATED_MARKER);
+  const total = (k: "added" | "updated" | "unchanged" | "kept_destination") =>
+    plan.merged.reduce((n, m) => n + m[k], 0);
+  try {
+    writeMarker(marker, {
+      migrated_to: destination,
+      migrated_at: new Date().toISOString(),
+      files_copied: plan.copied.length,
+      files_skipped: plan.skipped.length,
+      records_merged: {
+        added: total("added"),
+        updated: total("updated"),
+        unchanged: total("unchanged"),
+        kept_destination: total("kept_destination"),
+      },
+    });
+    return { ...plan, marker };
+  } catch (e) {
+    return { ...plan, marker_error: `${MIGRATED_MARKER} could not be written (${e instanceof Error ? e.message : String(e)})` };
+  }
+}
+
+/** GIT-139: stop reporting a project store without copying it. Returns the marker's path. */
+export function dismissRoot(source: string): string {
+  const marker = path.join(source, DISMISSED_MARKER);
+  writeMarker(marker, { dismissed_at: new Date().toISOString() });
+  return marker;
+}
+
+function writeMarker(file: string, content: Record<string, unknown>): void {
+  fs.writeFileSync(file, JSON.stringify(content, null, 2) + "\n");
+}
+
+function copyAndMerge(source: string, destination: string, dryRun: boolean): MigrationPlan {
   const plan: MigrationPlan = { source, destination, copied: [], skipped: [], merged: [], failed: [] };
   const toMerge: string[] = [];
 
@@ -303,8 +383,28 @@ export function migrateRoot(source: string, destination: string, dryRun: boolean
   return plan;
 }
 
+const USAGE = "Usage: npx gitmem-mcp migrate-root [--from <path to a .gitmem>] [--dry-run | --dismiss]";
+
+function refuse(why: string): void {
+  console.error(why);
+  console.error(USAGE);
+  process.exitCode = 1;
+}
+
 export function main(args: string[]): void {
+  // Refuse what is not understood before touching anything: a misspelt
+  // --dismiss would otherwise copy in the store the user wanted left out.
+  let explicit: string | null = null;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--dry-run" || args[i] === "--dismiss") continue;
+    if (args[i] !== "--from") return refuse(`Unknown option: ${args[i]}`);
+    if (!args[i + 1] || args[i + 1].startsWith("--")) return refuse("--from needs a path.");
+    explicit = args[++i];
+  }
   const dryRun = args.includes("--dry-run");
+  const dismiss = args.includes("--dismiss");
+  if (dryRun && dismiss) return refuse("--dismiss copies nothing, so it cannot be combined with --dry-run.");
+
   // Must come from the resolver the server uses, not os.homedir() directly.
   // GITMEM_HOME relocates the developer-scoped root, and computing the
   // destination independently sent this command to a different store than the
@@ -312,9 +412,6 @@ export function main(args: string[]): void {
   // ~/.gitmem instead. A migration tool that writes somewhere the product does
   // not read is worse than no tool.
   const home = getHomeGitmemDir();
-
-  const explicitIdx = args.indexOf("--from");
-  const explicit = explicitIdx !== -1 ? args[explicitIdx + 1] : null;
 
   const sources = explicit ? [path.resolve(explicit)] : findProjectRoots();
 
@@ -327,12 +424,31 @@ export function main(args: string[]): void {
   if (sources.length > 1) {
     console.log(`Found ${sources.length} project-scoped stores:\n`);
     sources.forEach((s) => console.log(`  ${s}`));
-    console.log(`\nMigrate them one at a time so each result is reviewable:`);
-    console.log(`  npx gitmem-mcp migrate-root --from ${sources[0]}`);
+    console.log(`\n${dismiss ? "Dismiss" : "Migrate"} them one at a time so each result is reviewable:`);
+    console.log(`  npx gitmem-mcp migrate-root ${dismiss ? "--dismiss " : ""}--from ${sources[0]}`);
     return;
   }
 
   const source = sources[0];
+
+  if (dismiss) {
+    const readRoots = [home, ...(process.env.GITMEM_DIR ? [process.env.GITMEM_DIR] : [])];
+    if (readRoots.some((r) => sameDirectory(source, r))) {
+      console.log(`${source} is the store gitmem reads. There is nothing to dismiss.`);
+      return;
+    }
+    try {
+      const marker = dismissRoot(source);
+      console.log(`gitmem will no longer report ${source}.`);
+      console.log(`Nothing was copied, and its memory is still not read. To undo, delete ${marker}`);
+      console.log(`To copy it in later: npx gitmem-mcp migrate-root --from ${source}`);
+    } catch (e) {
+      console.error(`Could not dismiss ${source}: ${e instanceof Error ? e.message : String(e)}`);
+      process.exitCode = 1;
+    }
+    return;
+  }
+
   if (sameDirectory(source, home)) { // GIT-107: symlinks, /var vs /private/var
     console.log(`Source and destination are the same (${home}). Nothing to do.`);
     return;
@@ -368,8 +484,14 @@ export function main(args: string[]): void {
   }
 
   console.log(
-    `\nThe source was NOT modified. ${source} is still intact — verify the result ` +
+    `\nNo existing file in the source was changed. ${source} is still intact — verify the result ` +
     `before deleting anything.`
   );
+  if (plan.marker) {
+    console.log(`Added ${plan.marker}, so gitmem stops reporting this store as unread.`);
+  } else if (plan.marker_error) {
+    console.log(`Not marked as migrated, so gitmem keeps reporting this store: ${plan.marker_error}`);
+    process.exitCode = 1;
+  }
   if (dryRun) console.log("\nRe-run without --dry-run to apply.");
 }

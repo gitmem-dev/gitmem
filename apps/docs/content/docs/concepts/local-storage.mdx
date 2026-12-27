@@ -25,7 +25,6 @@ GitMem writes to the local filesystem for session state, caching, and free-tier 
 +-- sessions.json                 # Recent session index (free tier SOT)
 +-- threads.json                  # Thread state cache / free tier SOT
 +-- suggested-threads.json        # AI-suggested threads
-+-- closing-payload.json          # (ephemeral -- deleted after use)
 +-- cache/
 |   +-- hook-scars.json           # Local scar copy for hooks plugin
 +-- hooks-state/
@@ -37,6 +36,7 @@ GitMem writes to the local filesystem for session state, caching, and free-tier 
 +-- sessions/
     +-- <session-uuid>/
         +-- session.json          # Per-session state (scars, confirmations)
+        +-- closing-payload.json  # Optional, deleted after use
 ```
 
 **Total typical footprint: ~530KB** (dominated by `cache/hook-scars.json`).
@@ -50,7 +50,7 @@ GitMem writes to the local filesystem for session state, caching, and free-tier 
 | `sessions.json` | `session_close` (free tier) | Yes |
 | `threads.json` | `session_close` | Yes |
 | `suggested-threads.json` | `session_close` | Yes |
-| `closing-payload.json` | Agent writes before close | **No** — ephemeral |
+| `sessions/<id>/closing-payload.json` | Optional: an agent that closes from a file | **No** — deleted after use |
 | `cache/hook-scars.json` | Hooks plugin startup | Yes |
 | `sessions/<id>/session.json` | `session_start` | **No** — cleaned up on close |
 

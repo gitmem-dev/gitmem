@@ -85,7 +85,8 @@ describe("GIT-115: fresh install, clean HOME", () => {
     const learnings = JSON.parse(readFileSync(join(home, ".gitmem", "learnings.json"), "utf-8"));
     expect(learnings).toHaveLength(STARTER_COUNT);
     expect(existsSync(join(home, ".gitmem", "threads.json"))).toBe(true);
-    expect(existsSync(join(home, ".gitmem", "closing-payload-template.json"))).toBe(true);
+    // GIT-137: no blank payload form — session_close takes its answers as parameters.
+    expect(readdirSync(join(home, ".gitmem")).filter((f) => f.includes("payload"))).toEqual([]);
     expect(initOut).toContain("~/.gitmem");
   });
 

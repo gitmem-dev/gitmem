@@ -215,9 +215,14 @@ export interface SessionStartResult {
   message?: string;
   /** Asciinema recording path for session replay (from GITMEM_RECORDING_PATH env var) */
   recording_path?: string;
-  /** Resolved .gitmem directory path — use for closing-payload.json writes */
+  /** Resolved .gitmem directory path */
   gitmem_dir?: string;
-  /** Closing payload schema — exact field names for closing-payload.json */
+  /**
+   * GIT-137: where session_close looks first for this session's payload file. Optional route:
+   * the documented one is passing closing_reflection to session_close as a parameter.
+   */
+  closing_payload_path?: string;
+  /** The fields session_close accepts, as parameters or in the payload file */
   closing_payload_schema?: Record<string, unknown>;
   /** Project namespace for this session */
   project?: string;
@@ -250,7 +255,7 @@ export interface ClosingReflection {
  * Timestamps must be in logical order and human_response requires minimum gap.
  */
 export interface TaskCompletion {
-  /** ISO timestamp when 7 reflection questions were displayed to human (Task 1) */
+  /** ISO timestamp when the reflection questions were displayed to human (Task 1) */
   questions_displayed_at: string;
   /** ISO timestamp when agent finished answering all questions (Task 2) */
   reflection_completed_at: string;

@@ -94,11 +94,12 @@ if [ "$SESSION_STARTED" = "true" ]; then
     mkdir -p "$STATE_DIR"
     touch "$STATE_DIR/stop_hook_active"
 
-    PAYLOAD_JSON=$(gitmem_json_escape "$GITMEM_PAYLOAD_PATH")
-    cat <<HOOKJSON
+    # GIT-137: same questions and field names as src/constants/closing-questions.ts
+    # and the init templates; tests/unit/closing-instructions.test.ts compares them.
+    cat <<'HOOKJSON'
 {
   "decision": "block",
-  "reason": "GITMEM SESSION STILL OPEN — Run the standard closing ceremony:\n\n1. YOU (the agent) ANSWER these 7 reflection questions based on the session. Display your answers to the human:\n   - what_broke: What broke that you didn't expect?\n   - what_took_longer: What took longer than it should have?\n   - do_differently: What would you do differently next time?\n   - what_worked: What pattern or approach worked well?\n   - wrong_assumption: What assumption was wrong?\n   - scars_applied: Which scars or institutional knowledge did you apply?\n   - institutional_memory: What from this session should be captured?\n\n2. ASK the human: 'Any corrections or additions to my answers?' WAIT for their response.\n\n3. WRITE structured payload to ${PAYLOAD_JSON} (this exact absolute path — it is where session_close reads) with \"session_id\" (YOUR session id from session_start — required, so a close in another concurrent session cannot read this payload), closing_reflection (7 fields above, incorporating human corrections), task_completion (timestamps), and human_corrections.\n\n4. CALL session_close with session_id and close_type: 'standard'.\n\nFor trivial sessions (< 30min, exploratory only), use close_type: 'quick' instead — no questions needed."
+  "reason": "GITMEM SESSION STILL OPEN — Run the standard closing ceremony:\n\n1. YOU (the agent) ANSWER these 9 reflection questions based on the session. Q1 to Q5 each need an answer ('nothing' is fine):\n   - Q1 what_broke: What broke that you didn't expect?\n   - Q2 what_took_longer: What took longer than it should have?\n   - Q3 do_differently: What would you do differently next time?\n   - Q4 what_worked: What pattern or approach worked well?\n   - Q5 wrong_assumption: What assumption was wrong?\n   - Q6 scars_applied: Which scars did you apply?\n   - Q7 institutional_memory_items: What should be captured as institutional memory?\n   - Q8 collaborative_dynamic: How did the human prefer to work this session?\n   - Q9 rapport_notes: What collaborative dynamic worked or didn't?\n\n2. SHOW the human a 3-4 line summary and ASK: 'Anything to add before I close this session?' WAIT for their response.\n\n3. CALL session_close ONCE with these parameters (there is no file to write): session_id (YOUR session id from session_start), close_type: 'standard', closing_reflection (an object with the 9 fields above), human_corrections (what the human added, or 'none'), and open_threads, decisions and learnings_created if there are any.\n\nFor trivial sessions (< 30min, exploratory only), use close_type: 'quick' instead — no questions needed."
 }
 HOOKJSON
     exit 0

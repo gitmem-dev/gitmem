@@ -7,8 +7,7 @@
 # The hooks used to read ".gitmem/..." relative to their cwd. Since GIT-91 the
 # server resolves its root independently of cwd, so a hook running in a repo
 # read a different store from the one the server writes: it saw no session, or
-# someone else's, and pointed the agent at a closing-payload.json the server
-# would never read.
+# someone else's.
 #
 # Precedence mirrors src/services/gitmem-dir.ts:
 #   1. $GITMEM_DIR               — names the .gitmem directory itself
@@ -18,7 +17,6 @@
 # Sets (all absolute):
 #   GITMEM_ROOT               the resolved .gitmem directory
 #   GITMEM_ACTIVE_SESSIONS    $GITMEM_ROOT/active-sessions.json
-#   GITMEM_PAYLOAD_PATH       $GITMEM_ROOT/closing-payload.json
 # Provides:
 #   gitmem_live_session_ids   registry session ids, newest first, skipping
 #                             entries on this host whose pid is dead
@@ -44,7 +42,6 @@ esac
 GITMEM_ROOT="${_gitmem_root%/}"
 unset _gitmem_root
 GITMEM_ACTIVE_SESSIONS="$GITMEM_ROOT/active-sessions.json"
-GITMEM_PAYLOAD_PATH="$GITMEM_ROOT/closing-payload.json"
 
 # Is this pid a running process? `kill -0` (a builtin) answers for our own
 # processes. When it fails the process is either gone or another user's (EPERM):

@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A standard `session_close` works in one call.** The instructions `init` writes told the agent to save the closing
+  reflection in `.gitmem/closing-payload.json`, where gitmem no longer looks, so the first close failed and the
+  reflection had to be sent again. The four instruction files, the Stop hook, the docs and the tool descriptions now
+  say to pass the answers as parameters of `session_close`. **Run `npx gitmem-mcp init` again in each repo to update
+  the instructions you already have:** it now replaces the text between the gitmem markers and nothing else. It used to
+  leave an existing section as it was. (GIT-137)
+- **The Stop hook asks the same 9 questions as the instructions.** It asked 7, and called one of them by a name
+  `session_close` does not know. (GIT-137)
+- **An old payload file no longer gets in the way of a close.** `init` used to leave a blank payload form in the store,
+  whose empty timestamps made a standard close fail on Pro; it no longer writes one, and existing ones are ignored. On
+  the free tier a used payload file was never removed, and the next close was refused because the file named the
+  previous session; it is now removed, as on Pro. (GIT-137)
+- **Search results are cached again after the cache folder is deleted.** If `~/.cache/gitmem` was cleared while gitmem
+  was running, every cache write failed until a restart. (GIT-137)
 - **The "Memory store found but NOT being read" notice now ends.** It showed at every `session_start`, even after the
   `migrate-root` it asked for, because the copied store stayed where it was and still counted as unread.
   `migrate-root` now checks that everything arrived and writes `migrated-to.json` into the old store, which ends the
@@ -21,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **`session_start` shows the path of the store it reads**, on every start. (GIT-139)
+- **`session_close` declares all its parameters**: the 9 fields of `closing_reflection`, `learnings_created`,
+  `open_threads`, `decisions` and `scars_to_record`, also under the names `gitmem-sc` and `gm-close`. A payload file
+  still works, and `session_start` shows the path to write it to. (GIT-137)
 
 ## [1.12.0] - 2026-12-26
 

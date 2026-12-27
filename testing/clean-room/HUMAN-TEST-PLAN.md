@@ -128,7 +128,7 @@ cp node_modules/gitmem-mcp/CLAUDE.md.template CLAUDE.md
 
 **What to verify:**
 - File exists and is readable
-- Contains the 7 reflection questions
+- Contains the 9 reflection questions
 - Contains the tool quick reference table
 - **No orchestra/weekend_warrior references**
 
@@ -160,7 +160,7 @@ claude
 2. **Agent calls session_start** — it should load context (empty for fresh project, but no errors)
 3. **Ask the agent: "recall for deploying to production"** — it should call `recall` and surface relevant starter scars (like "Done != Deployed != Verified Working")
 4. **Ask the agent to do something consequential** (e.g., "write a deployment script") — if recall surfaced scars and they weren't confirmed, the PreToolUse hook should nag or block
-5. **Say "closing"** — the Stop hook should enforce the closing ceremony (7 questions)
+5. **Say "closing"** — the Stop hook should enforce the closing ceremony (9 questions)
 
 **Key UX moments to evaluate:**
 - Is the session start smooth or confusing?
@@ -173,10 +173,10 @@ claude
 ## Step 9: Verify the closing ceremony works
 
 When you say "closing":
-1. Agent should answer the 7 reflection questions itself
+1. Agent should answer the 9 reflection questions itself
 2. Agent should ask YOU: "Any corrections or additions?"
 3. You respond (even just "looks good")
-4. Agent writes `closing-payload.json` and calls `session_close`
+4. Agent calls `session_close` once, with the answers as parameters
 5. Session ends cleanly
 
 ---

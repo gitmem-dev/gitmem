@@ -89,8 +89,9 @@ vi.mock("../../../src/services/thread-supabase.js", () => ({
   loadOpenThreadEmbeddings: vi.fn().mockResolvedValue([]),
 }));
 
+const validator = vi.hoisted(() => ({ run: (_p: unknown): unknown => ({ valid: true, errors: [], warnings: [] }) }));
 vi.mock("../../../src/services/compliance-validator.js", () => ({
-  validateSessionClose: () => ({ valid: true, errors: [], warnings: [] }),
+  validateSessionClose: (params: unknown) => validator.run(params),
   buildCloseCompliance: vi.fn().mockReturnValue({
     close_type: "quick",
     agent: "CLI",
@@ -379,6 +380,45 @@ describe("closing payload is scoped per session (GIT-122)", () => {
   });
 });
 
+describe("an inline close is not disturbed by an old file at the root (GIT-137)", () => {
+  const inline = (label: string) => ({ session_id: A, close_type: "standard" as const, human_corrections: "none", closing_reflection: reflection(label) });
+  const rootFile = () => path.join(root.dir, "closing-payload.json");
+
+  it("the blank form older versions of init wrote: ignored, the close succeeds in one call", async () => {
+    store.rows[A] = open(A);
+    live.list = () => [{ session_id: A }];
+    writePayload(rootFile(), {
+      session_id: "",
+      closing_reflection: { what_broke: "", what_took_longer: "", do_differently: "", what_worked: "", wrong_assumption: "", scars_applied: [], institutional_memory_items: "" },
+      task_completion: { questions_displayed_at: null, reflection_completed_at: null, human_asked_at: null, human_response_at: null, human_response: null },
+      human_corrections: "", open_threads: [], decisions: [],
+    });
+
+    // The real validator: it is what rejected the form's null timestamps.
+    const real = await vi.importActual<typeof import("../../../src/services/compliance-validator.js")>("../../../src/services/compliance-validator.js");
+    const stub = validator.run;
+    validator.run = (p) => real.validateSessionClose(p as never);
+    const result = await sessionClose(inline("A-inline")).finally(() => { validator.run = stub; });
+
+    expect(result.validation_errors ?? []).toEqual([]);
+    expect(result.success).toBe(true);
+    expect(JSON.stringify(store.upserts[0])).toContain("A-inline");
+  });
+
+  it("a payload left behind by a session that is no longer live: ignored, not used, not deleted", async () => {
+    store.rows[A] = open(A);
+    live.list = () => [{ session_id: A }];
+    writePayload(rootFile(), { session_id: B, closing_reflection: reflection("B-leftover"), open_threads: ["B thread"] });
+
+    const result = await sessionClose(inline("A-inline"));
+
+    expect(result.success).toBe(true);
+    expect(written()).toEqual([A]);
+    expect(JSON.stringify(store.upserts[0])).not.toMatch(/B-leftover|B thread/);
+    expect(fs.existsSync(rootFile())).toBe(true);
+  });
+});
+
 describe("the Stop hook's instruction and the server's reader agree (GIT-122)", () => {
   const HOOK = path.join(__dirname, "../../../hooks/scripts/session-close-check.sh");
 
@@ -404,14 +444,16 @@ describe("the Stop hook's instruction and the server's reader agree (GIT-122)", 
       fs.rmSync(state, { recursive: true, force: true });
     }
 
-    // What the hook tells the agent to do...
-    const target = /WRITE structured payload to (\S+) \(this exact absolute path/.exec(reason)![1];
-    expect(reason).toContain('with "session_id" (YOUR session id from session_start');
-    // ...done literally: the path it names, with this session's id in it.
-    writePayload(target, { session_id: A, closing_reflection: reflection("hook-instructed") });
-
-    // The server reads exactly that file.
-    const result = await sessionClose({ session_id: A, close_type: "standard" });
+    // What the hook tells the agent to do, done literally (GIT-137): one call,
+    // its own session id, every field the hook lists, no file.
+    expect(reason).toContain("session_id (YOUR session id from session_start)");
+    const fields = [...reason.matchAll(/- Q\d (\w+): /g)].map((m) => m[1]);
+    expect(fields).toHaveLength(9);
+    const answers = Object.fromEntries(fields.map((f) => [f, f === "scars_applied" ? [] : `hook-instructed ${f}`]));
+    const result = await sessionClose({
+      session_id: A, close_type: "standard", human_corrections: "none",
+      closing_reflection: answers as unknown as ReturnType<typeof reflection>,
+    });
 
     expect(written()).toEqual([A]);
     expect(JSON.stringify(store.upserts[0])).toContain("hook-instructed");

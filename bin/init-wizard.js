@@ -454,37 +454,6 @@ async function stepMemoryStore() {
 
   writeRepoConfig();
 
-  // Closing payload template (prevents permission prompt on first session close)
-  const payloadPath = join(storeDir, "closing-payload.json");
-  if (!existsSync(payloadPath)) {
-    writeJson(payloadPath, {
-      session_id: "",
-      closing_reflection: {
-        what_broke: "",
-        what_took_longer: "",
-        do_differently: "",
-        what_worked: "",
-        wrong_assumption: "",
-        scars_applied: [],
-        institutional_memory_items: "",
-        collaborative_dynamic: "",
-        rapport_notes: ""
-      },
-      task_completion: {
-        questions_displayed_at: null,
-        reflection_completed_at: null,
-        human_asked_at: null,
-        human_response_at: null,
-        human_response: null
-      },
-      human_corrections: "",
-      scars_to_record: [],
-      learnings_created: [],
-      open_threads: [],
-      decisions: []
-    });
-  }
-
   // Merge scars
   let existing = [];
   if (existsSync(learningsPath)) {
@@ -522,27 +491,6 @@ async function stepMemoryStore() {
     }
   }
 
-  // Closing payload template
-  const templatePath = join(storeDir, "closing-payload-template.json");
-  if (!existsSync(templatePath)) {
-    writeJson(templatePath, {
-      session_id: "your session id from session_start (required)",
-      closing_reflection: {
-        what_broke: "", what_took_longer: "", do_differently: "",
-        what_worked: "", wrong_assumption: "", scars_applied: [],
-        institutional_memory_items: "", collaborative_dynamic: "", rapport_notes: ""
-      },
-      task_completion: {
-        questions_displayed_at: "ISO-8601 timestamp",
-        reflection_completed_at: "ISO-8601 timestamp",
-        human_asked_at: "ISO-8601 timestamp",
-        human_response_at: "ISO-8601 timestamp",
-        human_response: "no corrections | actual corrections text"
-      },
-      human_corrections: "", scars_to_record: [],
-      learnings_created: [], open_threads: [], decisions: []
-    });
-  }
 
   const mergeNote = added < starterScars.length
     ? ` (${added} new, ${starterScars.length - added} already existed)`
@@ -615,6 +563,44 @@ async function stepMcpServer() {
   return { done: true };
 }
 
+/**
+ * GIT-137: bring an existing gitmem section up to this version's text. It used
+ * to be left as it was, so instructions a release corrected (such as where the
+ * closing payload goes) never reached a repo that already had gitmem. Only the
+ * text between the markers changes.
+ */
+async function refreshInstructions(content, template) {
+  const instrName = cc.instructionsName;
+  const start = content.indexOf(cc.startMarker);
+  const end = content.indexOf(cc.endMarker, start);
+  if (end === -1) {
+    log(WARN, `${instrName} has "${cc.startMarker}" but no "${cc.endMarker}" after it, so its gitmem section was not updated.`);
+    return { done: false };
+  }
+
+  const current = content.slice(start, end + cc.endMarker.length);
+  const latest = template.slice(template.indexOf(cc.startMarker), template.indexOf(cc.endMarker) + cc.endMarker.length);
+  const eol = current.includes("\r\n") ? "\r\n" : "\n";
+  const wanted = latest.replace(/\r?\n/g, eol);
+  if (current === wanted) {
+    log(CHECK, `Instructions already up to date ${C.dim}(${instrName})${C.reset}`);
+    return { done: false };
+  }
+
+  if (!(await confirm(`Update the gitmem section in ${instrName} to this version? (replaces the text between the gitmem markers)`))) {
+    log(SKIP, "Instructions update skipped");
+    return { done: false };
+  }
+  if (dryRun) {
+    log(CHECK, `Would update the gitmem section in ${instrName}`, "[dry-run]");
+    return { done: true };
+  }
+
+  writeFileSync(cc.instructionsFile, content.slice(0, start) + wanted + content.slice(end + cc.endMarker.length));
+  log(CHECK, `Updated the gitmem section in ${instrName}`, "Everything outside the gitmem markers is unchanged");
+  return { done: true };
+}
+
 async function stepInstructions() {
   const template = getInstructionsTemplate();
   const instrName = cc.instructionsName;
@@ -629,8 +615,7 @@ async function stepInstructions() {
   let content = exists ? readFileSync(instrPath, "utf-8") : "";
 
   if (content.includes(cc.startMarker)) {
-    log(CHECK, `Instructions already configured ${C.dim}(${instrName})${C.reset}`);
-    return { done: false };
+    return refreshInstructions(content, template);
   }
 
   // Existing file without gitmem section — prompt for append

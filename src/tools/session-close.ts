@@ -218,6 +218,34 @@ function extractClaudeSessionId(transcriptContent: string, filePath: string): st
 }
 
 /**
+ * GIT-137: a payload at the shared root that is not an answer to anything:
+ *   - the blank form `init` wrote up to 1.12.0 (no session_id, every answer
+ *     empty, null timestamps that fail validation), or
+ *   - one naming a session that is no longer live, when this call brings its
+ *     own reflection and so needs nothing from the file.
+ * Unreadable files are not stale: the caller reports those.
+ */
+function isStaleRootPayload(file: string, params: SessionCloseParams): boolean {
+  let payload: Partial<SessionCloseParams>;
+  try {
+    payload = JSON.parse(fs.readFileSync(file, "utf-8"));
+  } catch {
+    return false;
+  }
+  if (!payload || typeof payload !== "object") return false;
+  if (!payload.session_id) {
+    const answers = Object.values(payload.closing_reflection ?? {});
+    return answers.length > 0 && answers.every((a) => a === "" || (Array.isArray(a) && a.length === 0));
+  }
+  if (!params.closing_reflection || !params.session_id || sessionIdsMatch(payload.session_id, params.session_id)) return false;
+  try {
+    return !listActiveSessions().some((s) => sessionIdsMatch(s.session_id, payload.session_id!));
+  } catch {
+    return false; // registry unreadable: keep the ownership rule
+  }
+}
+
+/**
  * Free tier session_close — persist locally, skip compliance/transcripts/embedding
  */
 async function sessionCloseFree(
@@ -1073,10 +1101,12 @@ export async function sessionClose(
   // <gitmem>/sessions/<id>/closing-payload.json, and that wins when present.
   // The single file at the .gitmem root is shared by every session on the
   // machine, so one session's close used to merge and delete another's payload.
-  // The Stop hook and the init templates still name the root file, so it is
-  // still read (for one release), under one rule: it must say whose it is.
+  // Instructions written by gitmem <= 1.12.0 name the root file, so it is
+  // still read, under one rule: it must say whose it is.
   //   - it names this session (`session_id`)  -> used, however many sessions are live;
-  //   - it names another session              -> refused (below);
+  //   - it names another session              -> refused (below), unless that session is no
+  //                                              longer live and this call carries its own
+  //                                              reflection: then the file is a leftover;
   //   - it names nobody                       -> used only while a single session
   //                                              is live, otherwise ignored.
   const legacyPayloadPath = getGitmemPath("closing-payload.json");
@@ -1086,7 +1116,9 @@ export async function sessionClose(
   let payloadPath = scopedPayloadPath ?? legacyPayloadPath;
   let legacyPayloadSkipped = false;
   if (scopedPayloadPath && !fs.existsSync(scopedPayloadPath) && fs.existsSync(legacyPayloadPath)) {
-    payloadPath = legacyPayloadPath;
+    // GIT-137: skip a root file that is nobody's answer, so it can neither
+    // refuse this close nor add empty fields to it.
+    if (!isStaleRootPayload(legacyPayloadPath, params)) payloadPath = legacyPayloadPath;
   }
   let payloadConsumed = false;
   let payloadReadError: string | null = null;
@@ -1340,7 +1372,13 @@ export async function sessionClose(
 
   // Free tier: simple local persistence, skip Supabase recovery and compliance
   if (!hasSupabase()) {
-    return sessionCloseFree(params, timer);
+    const freeResult = await sessionCloseFree(params, timer);
+    // GIT-137: as on Pro, a payload that has been used is removed. Left behind,
+    // it names a closed session and the next close would be refused over it.
+    if (freeResult.success && payloadConsumed) {
+      try { fs.unlinkSync(payloadPath); } catch { /* already gone */ }
+    }
+    return freeResult;
   }
 
   // 0b. If still no session_id, fall back to Supabase query for unclosed session from today

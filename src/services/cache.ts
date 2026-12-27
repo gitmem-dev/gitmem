@@ -207,7 +207,15 @@ export class CacheService {
     const filepath = join(this.resultsDir, filename);
     const content = JSON.stringify(entry, null, 2);
 
-    writeFileSync(filepath, content, { mode: 0o600 });
+    try {
+      writeFileSync(filepath, content, { mode: 0o600 });
+    } catch (error) {
+      // GIT-137: the folders are made once, at construction. If someone clears
+      // the cache while the server runs, make them again and retry once.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      mkdirSync(this.resultsDir, { recursive: true, mode: 0o700 });
+      writeFileSync(filepath, content, { mode: 0o600 });
+    }
     console.error(`[cache] SET: ${key} (TTL: ${ttlMs}ms)`);
   }
 

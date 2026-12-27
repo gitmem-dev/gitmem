@@ -180,7 +180,7 @@ export function findProjectRoots(): string[] {
 
 const isPerInstall = (relative: string, name: string) =>
   relative === "" &&
-  ["cache", "license-cache.json", "backups", CONFLICTS_FILE, MIGRATED_MARKER, DISMISSED_MARKER].includes(name);
+  ["cache", "license-cache.json", "backups", "hook-state", CONFLICTS_FILE, MIGRATED_MARKER, DISMISSED_MARKER].includes(name);
 
 const isMergedFile = (relative: string, name: string) =>
   relative === "" && (MERGED_FILES as readonly string[]).includes(name);

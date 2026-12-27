@@ -27,12 +27,13 @@ GitMem writes to the local filesystem for session state, caching, and free-tier 
 +-- suggested-threads.json        # AI-suggested threads
 +-- cache/
 |   +-- hook-scars.json           # Local scar copy for hooks plugin
-+-- hooks-state/
-|   +-- start_time                # Session start timestamp
-|   +-- tool_call_count           # Recall nag counter
-|   +-- last_nag_time             # Last recall reminder time
-|   +-- stop_hook_active          # Lock file (re-entrancy guard)
-|   +-- audit.jsonl               # Hook execution log
++-- hook-state/
+|   +-- <client-session-id>/      # Claude Code hooks; removed when the session ends
+|       +-- start_time            # Session start timestamp
+|       +-- tool_call_count       # Recall nag counter
+|       +-- last_nag_time         # Last recall reminder time
+|       +-- stop_hook_active      # Lock file (re-entrancy guard)
+|       +-- audit.jsonl           # Hook execution log
 +-- sessions/
     +-- <session-uuid>/
         +-- session.json          # Per-session state (scars, confirmations)

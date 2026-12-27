@@ -6,7 +6,14 @@
 import cp from "child_process";
 import { syncBuiltinESMExports } from "module";
 import { promisify } from "util";
+import { mkdtempSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { assertSandboxedStore } from "../helpers/e2e-store-guard.js";
+
+// GIT-124: the start hook and uninstall-hooks clear old hook state from /tmp,
+// which every session on the machine shares. Tests get their own.
+process.env.GITMEM_LEGACY_STATE_PARENT ??= mkdtempSync(join(tmpdir(), "gitmem-e2e-legacy-"));
 
 type AnyFn = (...a: any[]) => any;
 

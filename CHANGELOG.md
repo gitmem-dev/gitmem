@@ -31,6 +31,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once more: records are matched by id, so nothing is duplicated. (GIT-139)
 - **`migrate-root` refuses an option it does not know**, before it copies anything. A misspelt `--dismiss` would
   otherwise have copied the store in. (GIT-139)
+- **The Claude Code hooks no longer leave a folder in the temp directory on every tool call.** They took the session
+  id from a variable Claude Code does not set and fell back to their own process id, so each run made a new
+  `/tmp/gitmem-hooks-<pid>` and nothing removed it. They now use the `session_id` in the hook's input, keep one folder
+  per session in `~/.gitmem/hook-state/`, and remove it when the session ends. Each session start also deletes state
+  folders unused for a day, including the old ones in `/tmp`. **Run `npx gitmem-mcp init` again in each repo:** the hook
+  scripts there are copies, and it now updates them and adds the new `SessionEnd` hook, leaving your other hooks as
+  they are. (GIT-138)
+- **The recall reminder and the Stop hook's close reminder now count across a session.** Both go by the number of tool
+  calls, and for the same reason that count never passed 1. Expect to see them where you did not before: the recall
+  reminder after 10 tool calls without a recall, the close reminder once per session after 5 tool calls or 5 minutes.
+  (GIT-138)
+- **Running the hook tests no longer wipes the hook state of live sessions.** They work in a private folder and refuse to
+  run anywhere else. `uninstall-hooks`, which deleted the state of every session on the machine, now deletes only
+  folders unused for a day. (GIT-124)
 
 ### Changed
 

@@ -21,14 +21,14 @@ Check the current state of the GitMem hooks plugin and active session.
    - Whether scars have been surfaced (surfaced_scars timestamp)
 
 3. **Check hook state:**
-   Look for `/tmp/gitmem-hooks-*` directories. Report:
+   Look for directories in `~/.gitmem/hook-state/` (one per client session; the most recently changed is the current one). Report:
    - Session start time
    - Tool call count
    - Last nag time
    - Whether stop_hook_active guard is set
 
 4. **Check audit trail:**
-   Read `/tmp/gitmem-hooks-*/audit.jsonl` if it exists. Report:
+   Read `audit.jsonl` in that directory if it exists. Report:
    - Total LOOKED events (recall/search calls)
    - Total ACTION events (consequential actions)
    - Whether any ACTION was taken without a prior LOOKED (potential gap)

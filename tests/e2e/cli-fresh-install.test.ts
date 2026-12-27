@@ -517,13 +517,13 @@ describe("Fresh Install: Hook Script Output", () => {
     try {
       const { stdout } = await execFile(
         "bash",
-        ["-c", `echo '{}' | bash "${scriptPath}"`],
+        ["-c", `echo '{"session_id":"${sessionId}"}' | bash "${scriptPath}"`],
         {
           cwd: TEST_DIR,
           env: {
             ...process.env,
             GITMEM_ENABLED: "true",
-            CLAUDE_SESSION_ID: sessionId,
+            GITMEM_LEGACY_STATE_PARENT: join(TEST_DIR, "legacy-tmp"),
             HOME: TEST_DIR,
           },
           timeout: 10_000,
@@ -536,7 +536,7 @@ describe("Fresh Install: Hook Script Output", () => {
       expect(stdout).not.toContain("orchestra_dev");
       expect(stdout).not.toContain("weekend_warrior");
     } finally {
-      rmSync(`/tmp/gitmem-hooks-${sessionId}`, { recursive: true, force: true });
+      rmSync(join(TEST_DIR, ".gitmem"), { recursive: true, force: true });
     }
   });
 
@@ -567,13 +567,13 @@ describe("Fresh Install: Hook Script Output", () => {
     try {
       const { stdout } = await execFile(
         "bash",
-        ["-c", `echo '{}' | bash "${join(SCRIPTS_DIR, "session-start.sh")}"`],
+        ["-c", `echo '{"session_id":"${sessionId}"}' | bash "${join(SCRIPTS_DIR, "session-start.sh")}"`],
         {
           cwd: cleanDir,
           env: {
             PATH: "/usr/bin:/bin",
             HOME: cleanDir,
-            CLAUDE_SESSION_ID: sessionId,
+            GITMEM_LEGACY_STATE_PARENT: join(TEST_DIR, "legacy-tmp"),
           },
           timeout: 10_000,
         }
@@ -581,7 +581,7 @@ describe("Fresh Install: Hook Script Output", () => {
 
       expect(stdout.toLowerCase()).toContain("not detected");
     } finally {
-      rmSync(`/tmp/gitmem-hooks-${sessionId}`, { recursive: true, force: true });
+      rmSync(join(TEST_DIR, ".gitmem"), { recursive: true, force: true });
     }
   });
 
@@ -597,7 +597,7 @@ describe("Fresh Install: Hook Script Output", () => {
     );
 
     const sessionId = `test-close-${Date.now()}`;
-    const stateDir = `/tmp/gitmem-hooks-${sessionId}`;
+    const stateDir = join(sessionDir, ".gitmem", "hook-state", sessionId);
     mkdirSync(stateDir, { recursive: true });
     writeFileSync(join(stateDir, "start_time"), String(Math.floor(Date.now() / 1000) - 600));
     writeFileSync(join(stateDir, "tool_call_count"), "10");
@@ -607,12 +607,12 @@ describe("Fresh Install: Hook Script Output", () => {
     try {
       const { stdout } = await execFile(
         "bash",
-        ["-c", `echo '{}' | bash "${scriptPath}"`],
+        ["-c", `echo '{"session_id":"${sessionId}"}' | bash "${scriptPath}"`],
         {
           cwd: sessionDir,
           env: {
             ...process.env,
-            CLAUDE_SESSION_ID: sessionId,
+            GITMEM_LEGACY_STATE_PARENT: join(TEST_DIR, "legacy-tmp"),
             HOME: TEST_DIR,
             // GIT-99: the hook reads the registry from the server's root, not
             // its cwd; name the test's root explicitly.

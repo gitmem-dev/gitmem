@@ -33,6 +33,7 @@ HOOK_INPUT=$(cat -)
 
 # GIT-99: resolve .gitmem the way the server does, not from cwd.
 . "$(dirname "${BASH_SOURCE[0]}")/resolve-root.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/hook-state.sh"
 if [ ! -f "$GITMEM_ACTIVE_SESSIONS" ]; then
     exit 0
 fi
@@ -130,17 +131,20 @@ UNCONFIRMED_TITLES="${GATE_STATE#*$'\t'}"
 # Session state tracking (for nag logic — runs for ALL matched tool calls)
 # ============================================================================
 
-SESSION_ID="${CLAUDE_SESSION_ID:-$$}"
-STATE_DIR="/tmp/gitmem-hooks-${SESSION_ID}"
-mkdir -p "$STATE_DIR"
+# GIT-138: empty when the input names no session. The gate below still works;
+# counting and the nag are skipped.
+STATE_DIR=$(gitmem_state_dir "$HOOK_INPUT")
+if [ -n "$STATE_DIR" ] && ! gitmem_open_state "$STATE_DIR"; then STATE_DIR=""; fi
 
 # Increment tool call count (counts all Bash/Write/Edit, not just consequential)
 TOOL_COUNT=0
-if [ -f "$STATE_DIR/tool_call_count" ]; then
-    TOOL_COUNT=$(cat "$STATE_DIR/tool_call_count")
+if [ -n "$STATE_DIR" ]; then
+    if [ -f "$STATE_DIR/tool_call_count" ]; then
+        TOOL_COUNT=$(cat "$STATE_DIR/tool_call_count")
+    fi
+    TOOL_COUNT=$((TOOL_COUNT + 1))
+    echo "$TOOL_COUNT" > "$STATE_DIR/tool_call_count"
 fi
-TOOL_COUNT=$((TOOL_COUNT + 1))
-echo "$TOOL_COUNT" > "$STATE_DIR/tool_call_count"
 
 # ============================================================================
 # Filter layer: Is this a consequential action? (used for gate only)
@@ -189,6 +193,8 @@ fi
 # UX audit: 12 sessions >30min with zero recalls because nag was gated behind
 # consequential filter. Now fires for any code change after 10+ tool calls.
 # Cooldown: 90s between nags. Never blocks — additionalContext only.
+
+[ -n "$STATE_DIR" ] || exit 0
 
 NOW=$(date +%s)
 LAST_NAG=0

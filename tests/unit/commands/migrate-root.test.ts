@@ -123,6 +123,7 @@ describe("GIT-91: migrate-root", () => {
     fs.mkdirSync(path.join(source, "cache"), { recursive: true });
     fs.writeFileSync(path.join(source, "cache", "hook-scars.json"), "[]");
     fs.writeFileSync(path.join(source, "license-cache.json"), "{}");
+    fs.mkdirSync(path.join(source, "hook-state", "some-session"), { recursive: true });
 
     const plan = migrateRoot(source, destination, false);
 
@@ -130,6 +131,8 @@ describe("GIT-91: migrate-root", () => {
     expect(fs.existsSync(path.join(destination, "license-cache.json"))).toBe(false);
     expect(plan.skipped.map((s) => s.file)).toContain("license-cache.json");
     expect(plan.skipped.map((s) => s.file)).toContain("cache");
+    expect(plan.skipped.map((s) => s.file)).toContain("hook-state");
+    expect(fs.existsSync(path.join(destination, "hook-state"))).toBe(false);
   });
 
   it("writes nothing in dry-run, and reports the same plan it would apply", () => {

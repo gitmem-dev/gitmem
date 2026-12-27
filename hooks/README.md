@@ -40,7 +40,8 @@ On every new Claude Code session:
 1. Checks `.mcp.json` for a `gitmem` or `gitmem-mcp` server entry
 2. If found: injects instruction telling Claude to call `session_start`
 3. If not found: outputs a graceful "not detected" message — no errors
-4. Creates session state in `/tmp/gitmem-hooks-{session_id}/`
+4. Creates session state in `~/.gitmem/hook-state/<session id>/`
+5. Deletes state folders unused for a day, including the `/tmp/gitmem-hooks-*` ones versions up to 1.12.0 left behind
 
 ### Recall Check Hook (PreToolUse)
 
@@ -51,11 +52,11 @@ Before consequential actions:
 
 Two enforcement mechanisms:
 1. **Confirmation gate** (hard block): If `recall()` surfaced scars but `confirm_scars()` wasn't called
-2. **Recall nag** (soft reminder): If recall hasn't been called AND >3 tool calls
+2. **Recall nag** (soft reminder): If recall hasn't been called AND >10 tool calls
 
 ### Audit Trail Hook (PostToolUse)
 
-Logs events to `/tmp/gitmem-hooks-{session_id}/audit.jsonl`:
+Logs events to `~/.gitmem/hook-state/<session id>/audit.jsonl`:
 - **LOOKED events**: After `recall`, `search`, `semantic_search`
 - **ACTION events**: After `git push`, Linear Done transitions, `.sql`/`.env` writes
 
@@ -69,7 +70,7 @@ When Claude tries to stop:
 
 ## Session State
 
-Tracked in `/tmp/gitmem-hooks-{session_id}/`:
+Tracked in `~/.gitmem/hook-state/<session id>/`. The id is the `session_id` in the hook's input; without one, no state is kept.
 
 | File | Purpose |
 |------|---------|
@@ -79,7 +80,7 @@ Tracked in `/tmp/gitmem-hooks-{session_id}/`:
 | `stop_hook_active` | Guard flag to prevent infinite blocking |
 | `audit.jsonl` | Append-only audit trail |
 
-Cleaned up automatically when session closes properly.
+Removed by the SessionEnd hook, or by the next session start once unused for a day (a crash, or a client with no end event).
 
 ## Graceful Degradation
 
@@ -95,13 +96,16 @@ hooks/
 ├── .claude-plugin/
 │   └── plugin.json              # Plugin metadata
 ├── hooks/
-│   └── hooks.json               # Hook registrations (4 hooks)
+│   └── hooks.json               # Hook registrations
 ├── scripts/
 │   ├── session-start.sh         # SessionStart → auto-call session_start
 │   ├── recall-check.sh          # PreToolUse → recall reminder + confirmation gate
 │   ├── session-close-check.sh   # Stop → enforce session_close
-│   └── post-tool-use.sh         # PostToolUse → audit trail
+│   ├── post-tool-use.sh         # PostToolUse → audit trail
+│   ├── session-end.sh           # SessionEnd → remove this session's state
+│   ├── resolve-root.sh          # Shared: which store the hooks use
+│   └── hook-state.sh            # Shared: one state folder per session
 ├── tests/
-│   └── test-hooks.sh            # Bash test suite (41 tests)
+│   └── test-hooks.sh            # Bash test suite
 └── README.md
 ```

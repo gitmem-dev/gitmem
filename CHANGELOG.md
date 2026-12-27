@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The "Memory store found but NOT being read" notice now ends.** It showed at every `session_start`, even after the
+  `migrate-root` it asked for, because the copied store stayed where it was and still counted as unread.
+  `migrate-root` now checks that everything arrived and writes `migrated-to.json` into the old store, which ends the
+  notice. If a file could not be merged it writes nothing, and the notice stays. `migrate-root --dismiss` ends the
+  notice without copying anything. If you ran `migrate-root` on an earlier version and still see the notice, run it
+  once more: records are matched by id, so nothing is duplicated. (GIT-139)
+- **`migrate-root` refuses an option it does not know**, before it copies anything. A misspelt `--dismiss` would
+  otherwise have copied the store in. (GIT-139)
+
+### Changed
+
+- **`session_start` shows the path of the store it reads**, on every start. (GIT-139)
+
 ## [1.12.0] - 2026-12-26
 
 Contributed by Tyler (TenTides) in pull requests #82, #83 and #84.

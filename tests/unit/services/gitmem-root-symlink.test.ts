@@ -105,3 +105,20 @@ describe("GIT-107: root comparison survives symlinks", () => {
     expect(findStrandedProjectRoots()).toEqual([]);
   });
 });
+
+describe("GIT-139: a store the user dealt with is no longer stranded", () => {
+  it.each(["migrated-to.json", "ignore-stranded.json"])("%s ends the report for that store only", (marker) => {
+    process.env.GITMEM_HOME = path.join(tmp, "home");
+    const outer = path.join(tmp, "outer");
+    const inner = path.join(outer, "inner");
+    fs.mkdirSync(inner, { recursive: true });
+    const settled = liveStore(inner);
+    const untouched = liveStore(outer);
+    vi.spyOn(process, "cwd").mockReturnValue(inner);
+    expect(findStrandedProjectRoots()).toEqual([settled, untouched]);
+
+    fs.writeFileSync(path.join(settled, marker), "{}");
+
+    expect(findStrandedProjectRoots()).toEqual([untouched]);
+  });
+});

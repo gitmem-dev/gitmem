@@ -25,7 +25,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import { migrateRoot } from "../../../src/commands/migrate-root.js";
+import { dismissRoot, migrateRoot } from "../../../src/commands/migrate-root.js";
 
 let tmp: string;
 let source: string;
@@ -281,5 +281,73 @@ describe("GIT-100: migrate-root merges memory files by record id", () => {
     const plan = migrateRoot(source, destination, false);
     expect(plan.copied.some((f) => f.startsWith("backups"))).toBe(false);
     expect(plan.copied).not.toContain("migrate-root-conflicts.json");
+  });
+});
+
+// ===========================================================================
+// GIT-139: the source is marked once everything arrived
+// ===========================================================================
+
+describe("GIT-139: migrate-root marks a fully migrated source", () => {
+  const marker = () => path.join(source, "migrated-to.json");
+
+  beforeEach(() => {
+    writeJson(path.join(source, "learnings.json"), [{ id: "L1", title: "a" }, { id: "L2", title: "b" }]);
+    writeJson(path.join(source, "threads.json"), [{ id: "t-1", text: "one" }]);
+    writeJson(path.join(destination, "learnings.json"), [{ id: "L1", title: "a" }]);
+  });
+
+  it("writes the destination, the date and the counts", () => {
+    const plan = migrateRoot(source, destination, false);
+
+    expect(plan.marker).toBe(marker());
+    const written = readJson(marker());
+    expect(written).toMatchObject({
+      migrated_to: destination,
+      files_copied: plan.copied.length,
+      files_skipped: 0,
+      records_merged: { added: 1, updated: 0, unchanged: 1, kept_destination: 0 },
+    });
+    expect(Date.parse(written.migrated_at)).not.toBeNaN();
+  });
+
+  it("marks a source whose records were all in the destination already", () => {
+    writeJson(path.join(destination, "learnings.json"), [{ id: "L1", title: "a" }, { id: "L2", title: "b" }]);
+    writeJson(path.join(destination, "threads.json"), [{ id: "t-1", text: "one" }]);
+    expect(migrateRoot(source, destination, false).marker).toBe(marker());
+  });
+
+  it("does not mark on --dry-run", () => {
+    expect(migrateRoot(source, destination, true).marker).toBeUndefined();
+    expect(fs.existsSync(marker())).toBe(false);
+  });
+
+  it("does not mark a partial migration", () => {
+    fs.writeFileSync(path.join(destination, "threads.json"), "{ not json");
+    const plan = migrateRoot(source, destination, false);
+    expect(plan.failed).toHaveLength(1);
+    expect(plan.marker).toBeUndefined();
+    expect(fs.existsSync(marker())).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("says so when the marker cannot be written", () => {
+    fs.chmodSync(source, 0o555);
+    try {
+      const plan = migrateRoot(source, destination, false);
+      expect(plan.marker).toBeUndefined();
+      expect(plan.marker_error).toContain("migrated-to.json could not be written");
+      expect(ids(path.join(destination, "learnings.json"))).toEqual(["L1", "L2"]);
+    } finally {
+      fs.chmodSync(source, 0o755);
+    }
+  });
+
+  it("keeps both markers out of the store being read", () => {
+    migrateRoot(source, destination, false);
+    dismissRoot(source);
+    const plan = migrateRoot(source, destination, false);
+    expect(plan.copied).toEqual([]);
+    expect(fs.existsSync(path.join(destination, "migrated-to.json"))).toBe(false);
+    expect(fs.existsSync(path.join(destination, "ignore-stranded.json"))).toBe(false);
   });
 });

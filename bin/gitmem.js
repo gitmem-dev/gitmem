@@ -56,6 +56,7 @@ Other commands:
   npx gitmem-mcp check             Run diagnostic health check
   npx gitmem-mcp migrate-root      Copy a project-scoped .gitmem into ~/.gitmem
   npx gitmem-mcp migrate-root --dry-run   Show what would be copied
+  npx gitmem-mcp migrate-root --dismiss   Leave it out and stop the notice about it
   npx gitmem-mcp check --full      Full diagnostic with benchmarks
   npx gitmem-mcp install-hooks     Install hooks (standalone)
   npx gitmem-mcp uninstall-hooks   Remove hooks (standalone)

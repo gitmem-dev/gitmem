@@ -659,6 +659,10 @@ function cmdInstallHooks() {
           ],
         },
       ],
+      // GIT-138. Seconds: SessionEnd gets 1.5 s unless a hook asks for more.
+      SessionEnd: [
+        { hooks: [{ type: "command", command: `bash ${relScripts}/session-end.sh`, timeout: 5 }] },
+      ],
     };
 
     const settings = readHooksFile(settingsPath, ".claude/settings.json");
@@ -821,29 +825,29 @@ function cmdUninstallHooks() {
     console.log("[cleanup] Removed legacy plugin directory:", pluginDir);
   }
 
-  // Clean temp state directories
+  // Clean hook state unused for a day (GIT-138): the store's, then where versions
+  // up to 1.12.0 kept it. Both are shared by every repo on the machine, so newer
+  // folders may belong to sessions that are still open. Same rule and variable as
+  // hooks/scripts/hook-state.sh.
   let cleaned = 0;
-  try {
-    const tmpDir = "/tmp";
-    for (const entry of readdirSync(tmpDir)) {
-      if (entry.startsWith("gitmem-hooks-")) {
-        const fullPath = join(tmpDir, entry);
-        try {
-          if (statSync(fullPath).isDirectory()) {
-            rmSync(fullPath, { recursive: true, force: true });
-            cleaned++;
-          }
-        } catch {
-          // ignore permission errors on other users' temp dirs
-        }
+  for (const [dir, prefix] of [[join(storeRoot(), "hook-state"), ""], [process.env.GITMEM_LEGACY_STATE_PARENT || "/tmp", "gitmem-hooks-"]]) {
+    let entries = [];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { /* absent or unreadable — not critical */ }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !entry.name.startsWith(prefix)) continue;
+      try {
+        const fullPath = join(dir, entry.name);
+        if (Date.now() - statSync(fullPath).mtimeMs < 86_400_000) continue;
+        rmSync(fullPath, { recursive: true, force: true });
+        cleaned++;
+      } catch {
+        // ignore permission errors on other users' temp dirs
       }
     }
-  } catch {
-    // /tmp read error — not critical
   }
 
   if (cleaned > 0) {
-    console.log(`[cleanup] Removed ${cleaned} temp state director(ies) from /tmp/`);
+    console.log(`[cleanup] Removed ${cleaned} unused hook state folder(s)`);
   }
 
   // Clean debug log

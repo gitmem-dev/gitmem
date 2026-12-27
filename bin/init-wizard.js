@@ -341,6 +341,10 @@ function buildClaudeHooks() {
         ],
       },
     ],
+    // GIT-138. Seconds: SessionEnd gets 1.5 s unless a hook asks for more.
+    SessionEnd: [
+      { hooks: [{ type: "command", command: `bash ${relScripts}/session-end.sh`, timeout: 5 }] },
+    ],
   };
 }
 
@@ -712,14 +716,52 @@ async function stepHooks() {
   return stepHooksCursor();
 }
 
+/**
+ * GIT-138: the scripts in .gitmem/hooks are copies, so upgrading the package
+ * did not change them, and init left them alone. Bring them up to this version
+ * and register events added since. Entries already there are not touched.
+ */
+async function refreshHooks(settingsPath, settings, current) {
+  const destDir = join(repoDir, "hooks");
+  // Hooks run from an installed package or the plugin are not copies.
+  const isCopy = JSON.stringify(settings.hooks).includes(".gitmem/hooks/");
+  const stale = isCopy && readdirSync(hooksScriptsDir).some((f) => f.endsWith(".sh")
+    && (!existsSync(join(destDir, f)) || !readFileSync(join(destDir, f)).equals(readFileSync(join(hooksScriptsDir, f)))));
+  const missing = isCopy
+    ? Object.fromEntries(Object.entries(current).filter(([event]) => event === "SessionEnd" && !hasGitmemHooks({ [event]: settings.hooks[event] })))
+    : {};
+  const events = Object.keys(missing);
+
+  if (!stale && events.length === 0) {
+    log(CHECK, `Automatic memory hooks already configured`);
+    return { done: false };
+  }
+  if (!(await confirm("Update gitmem's hook scripts to this version?"))) {
+    log(SKIP, "Hooks update skipped");
+    return { done: false };
+  }
+  if (dryRun) {
+    log(CHECK, "Would update gitmem's hooks", "[dry-run]");
+    return { done: true };
+  }
+
+  copyHookScripts();
+  if (events.length > 0) {
+    settings.hooks = mergeGitmemHooks(settings.hooks, missing).hooks;
+    backupFile(settingsPath);
+    writeJson(settingsPath, settings);
+  }
+  log(CHECK, "Updated gitmem's hooks", events.length ? `Added: ${events.join(", ")}. Your other hooks are unchanged` : "Your other hooks are unchanged");
+  return { done: true };
+}
+
 async function stepHooksClaude() {
   const existing = readJson(cc.settingsFile);
   const hooks = existing?.hooks || {};
   const hasGitmem = hasGitmemHooks(hooks);
 
   if (hasGitmem) {
-    log(CHECK, `Automatic memory hooks already configured`);
-    return { done: false };
+    return refreshHooks(cc.settingsFile, existing, buildClaudeHooks());
   }
 
   const existingHookCount = countOtherHooks(hooks);
@@ -779,8 +821,7 @@ async function stepHooksCursor() {
   const hasGitmem = hasGitmemHooks(existing?.hooks);
 
   if (hasGitmem) {
-    log(CHECK, `Automatic memory hooks already configured ${C.dim}(${hooksName})${C.reset}`);
-    return { done: false };
+    return refreshHooks(hooksPath, existing, buildCursorHooks());
   }
 
   const existingHookCount = countOtherHooks(existing?.hooks);

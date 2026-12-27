@@ -176,12 +176,21 @@ fi
 # Create session state directory
 # ============================================================================
 
-SESSION_ID="${CLAUDE_SESSION_ID:-$$}"
-STATE_DIR="/tmp/gitmem-hooks-${SESSION_ID}"
-mkdir -p "$STATE_DIR"
-date +%s > "$STATE_DIR/start_time"
-echo "0" > "$STATE_DIR/tool_call_count"
-echo "0" > "$STATE_DIR/last_nag_time"
+. "$(dirname "${BASH_SOURCE[0]}")/resolve-root.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/hook-state.sh"
+
+# GIT-138: in the background with every stream closed, so a temp folder holding
+# thousands of old state folders cannot delay the session.
+(gitmem_prune_state) </dev/null >/dev/null 2>&1 &
+
+STATE_DIR=$(gitmem_state_dir "$HOOK_INPUT")
+if [ "$GITMEM_DETECTED" = "true" ] && [ -n "$STATE_DIR" ] && gitmem_open_state "$STATE_DIR"; then
+    # This hook runs again for the same session after a compaction or a resume:
+    # keep what is there.
+    [ -f "$STATE_DIR/start_time" ] || date +%s > "$STATE_DIR/start_time"
+    [ -f "$STATE_DIR/tool_call_count" ] || echo "0" > "$STATE_DIR/tool_call_count"
+    [ -f "$STATE_DIR/last_nag_time" ] || echo "0" > "$STATE_DIR/last_nag_time"
+fi
 
 # ============================================================================
 # Output hook response

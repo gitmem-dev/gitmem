@@ -6,7 +6,7 @@
 #   LOOKED — Agent checked institutional memory (recall, search)
 #   ACTION — Agent took a consequential action (git push, Linear Done, SQL migration)
 #
-# Audit trail: append-only JSONL at /tmp/gitmem-hooks-{SESSION_ID}/audit.jsonl
+# Audit trail: append-only JSONL at <store>/hook-state/<session id>/audit.jsonl
 # Non-consequential actions pass through silently.
 #
 # Input: JSON via stdin with tool_name, tool_input, tool_output
@@ -24,6 +24,7 @@ HOOK_INPUT=$(cat -)
 # Check active sessions registry
 # GIT-99: resolve .gitmem the way the server does, not from cwd.
 . "$(dirname "${BASH_SOURCE[0]}")/resolve-root.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/hook-state.sh"
 if [ -z "$(gitmem_own_session_ids)" ]; then
     exit 0
 fi
@@ -99,9 +100,8 @@ fi
 # Append to audit trail (JSONL)
 # ============================================================================
 
-SESSION_ID="${CLAUDE_SESSION_ID:-$$}"
-STATE_DIR="/tmp/gitmem-hooks-${SESSION_ID}"
-mkdir -p "$STATE_DIR"
+STATE_DIR=$(gitmem_state_dir "$HOOK_INPUT")
+[ -n "$STATE_DIR" ] && gitmem_open_state "$STATE_DIR" || exit 0
 
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================================
 # gitmem-hooks — Integration Tests
-# Tests all four hook scripts against real scenarios
+# Tests the hook scripts against real scenarios
 #
 # Uses multi-session registry format:
 #   - active-sessions.json with {"sessions": [...]} array
@@ -40,7 +40,7 @@ fail() {
 # ============================================================================
 
 TMPDIR=$(mktemp -d)
-trap "rm -rf $TMPDIR" EXIT
+trap 'rm -rf "$TMPDIR"' EXIT
 
 cd "$TMPDIR"
 
@@ -50,6 +50,48 @@ cd "$TMPDIR"
 # explicitly instead — and, unpointed, they would read the developer's ~/.gitmem.
 export GITMEM_DIR="$TMPDIR/.gitmem"
 unset GITMEM_HOME
+
+# GIT-124: the suite ran `rm -rf "$STATE_ROOT"`, wiping the state of every
+# live session on the machine. State is in the store now, which is private here;
+# point the clean-up of the old location at a private folder as well.
+export GITMEM_LEGACY_STATE_PARENT="$TMPDIR/legacy-tmp"
+mkdir -p "$GITMEM_LEGACY_STATE_PARENT"
+STATE_ROOT="$GITMEM_DIR/hook-state"
+SID="hook-test"
+STATE_DIR="$STATE_ROOT/$SID"
+IN="{\"session_id\":\"$SID\"}"
+for DIR in "$STATE_ROOT" "$GITMEM_LEGACY_STATE_PARENT"; do
+    case "$DIR" in
+        "$TMPDIR"/?*) ;;
+        *) echo "REFUSING TO RUN: $DIR is not under this run's scratch folder"; exit 2 ;;
+    esac
+done
+unset GITMEM_ENABLED GITMEM_SERVER_PATH MCP_CONFIG_PATH GITMEM_CLIENT_PID CLAUDE_SESSION_ID
+
+# A PATH holding every command on the current PATH except the ones named.
+path_without() {
+    local out="$1"; shift
+    mkdir -p "$out"
+    local d f n old_ifs="$IFS"
+    IFS=:
+    for d in $PATH; do
+        [ -d "$d" ] || continue
+        for f in "$d"/*; do
+            n=$(basename "$f")
+            [ -x "$f" ] && [ ! -e "$out/$n" ] && ln -s "$f" "$out/$n" 2>/dev/null || true
+        done
+    done
+    IFS="$old_ifs"
+    for n in "$@"; do rm -f "$out/$n"; done
+    echo "$out"
+}
+
+# A gitmem on the developer's PATH, or configured in their home, is found by the
+# detection tests: run without either.
+export HOME="$TMPDIR/home"; mkdir -p "$HOME"
+if command -v gitmem >/dev/null 2>&1 || command -v gitmem-mcp >/dev/null 2>&1; then
+    PATH=$(path_without "$TMPDIR/bin-stock" gitmem gitmem-mcp); export PATH
+fi
 
 # ============================================================================
 # Helpers: multi-session registry format
@@ -91,9 +133,7 @@ setup_state() {
     local tool_count="${1:-0}"
     local start_offset="${2:-0}"  # seconds ago
 
-    rm -rf /tmp/gitmem-hooks-*
-    export CLAUDE_SESSION_ID="test-$$"
-    local STATE_DIR="/tmp/gitmem-hooks-test-$$"
+    rm -rf "$STATE_ROOT"
     mkdir -p "$STATE_DIR"
     echo "$tool_count" > "$STATE_DIR/tool_call_count"
     echo $(($(date +%s) - start_offset)) > "$STATE_DIR/start_time"
@@ -109,7 +149,7 @@ echo -e "${YELLOW}=== SessionStart Hook ===${NC}"
 
 # Test 1.1: Gitmem detected in .mcp.json
 echo '{"mcpServers":{"gitmem":{"command":"node","args":["/path/to/gitmem"]}}}' > "$TMPDIR/.mcp.json"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
 
 if echo "$OUTPUT" | grep -q "SESSION START"; then
     pass "Gitmem detected → outputs session start instruction"
@@ -134,7 +174,7 @@ fi
 mkdir -p "$TMPDIR/repo-git115/.gitmem"
 cp "$TMPDIR/.mcp.json" "$TMPDIR/repo-git115/.mcp.json"
 echo '{"project":"acme-hooks"}' > "$TMPDIR/repo-git115/.gitmem/config.json"
-OUTPUT=$(cd "$TMPDIR/repo-git115" && echo '{}' | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
+OUTPUT=$(cd "$TMPDIR/repo-git115" && echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
 if echo "$OUTPUT" | grep -q 'session_start(project: "acme-hooks")'; then
     pass "Project hint read from the repo's .gitmem/config.json"
 else
@@ -147,7 +187,7 @@ rm -rf "$TMPDIR/repo-git115"
 # Test 1.3: Gitmem NOT in .mcp.json (may still detect via disk fallback)
 rm "$TMPDIR/.mcp.json"
 echo '{"mcpServers":{"other-tool":{}}}' > "$TMPDIR/.mcp.json"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
 
 if gitmem_binary_on_disk; then
     # Gitmem binary exists on disk — detection cascade finds it even without .mcp.json
@@ -170,7 +210,7 @@ fi
 
 # Test 1.4: No .mcp.json at all (may still detect via disk fallback)
 rm "$TMPDIR/.mcp.json"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
 
 if gitmem_binary_on_disk; then
     if echo "$OUTPUT" | grep -q "SESSION START"; then
@@ -192,7 +232,7 @@ fi
 
 # Test 1.5: gitmem-mcp alternate name detected
 echo '{"mcpServers":{"gitmem-mcp":{"command":"node"}}}' > "$TMPDIR/.mcp.json"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
 
 if echo "$OUTPUT" | grep -q "SESSION START"; then
     pass "gitmem-mcp alternate name → detected"
@@ -203,16 +243,14 @@ else
 fi
 
 # Test 1.6: Creates state directory
-if [ -d "/tmp/gitmem-hooks-$$" ] || ls /tmp/gitmem-hooks-* &>/dev/null; then
-    pass "Creates /tmp/gitmem-hooks-{session} state directory"
+if [ "$(cat "$STATE_DIR/tool_call_count" 2>/dev/null)" = "0" ] && [ -f "$STATE_DIR/start_time" ]; then
+    pass "Creates <store>/hook-state/<session id>"
 else
-    fail "Creates /tmp/gitmem-hooks-{session} state directory" \
-         "Directory exists" \
-         "Not found"
+    fail "Creates <store>/hook-state/<session id>" "$STATE_DIR with start_time and tool_call_count" "$(ls -R "$STATE_ROOT" 2>&1)"
 fi
 
 # Clean up state dirs created by tests
-rm -rf /tmp/gitmem-hooks-*
+rm -rf "$STATE_ROOT"
 
 # ============================================================================
 # TEST GROUP 2: session-close-check.sh (Stop hook)
@@ -224,7 +262,7 @@ echo -e "${YELLOW}=== Stop Hook (Session Close Check) ===${NC}"
 # Test 2.1: No session, no work → allows stop
 setup_state 0 0
 remove_session_registry
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
 if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
@@ -238,7 +276,7 @@ fi
 # Test 2.2: THE BUG FIX — session_start called, <5 calls, <5 min → allows stop
 setup_state 2 60  # 2 tool calls, 60 seconds ago
 create_session_registry "test-session"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
 if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
@@ -252,7 +290,7 @@ fi
 # Test 2.3: session_start called, >5 tool calls → blocks
 setup_state 10 60  # 10 tool calls, 60 seconds ago
 create_session_registry "test-session"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 
 if echo "$OUTPUT" | grep -q "block"; then
     pass "session_start + >5 calls → blocks (requires session_close)"
@@ -265,7 +303,7 @@ fi
 # Test 2.4: session_start called, >5 min → blocks
 setup_state 2 600  # 2 tool calls, 600 seconds (10 min) ago
 create_session_registry "test-session"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 
 if echo "$OUTPUT" | grep -q "block"; then
     pass "session_start + >5 min → blocks (requires session_close)"
@@ -278,7 +316,7 @@ fi
 # Test 2.5: Session properly closed (registry empty) → allows stop
 setup_state 10 600  # meaningful work
 remove_session_registry
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
 if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
@@ -293,9 +331,9 @@ fi
 setup_state 10 60
 create_session_registry "test-session"
 # First stop — should block
-echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null > /dev/null
+echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null > /dev/null
 # Second stop — should pass through (guard active)
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
 if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
@@ -307,9 +345,9 @@ else
 fi
 
 # Test 2.7: No state dir at all, no session → allows stop
-rm -rf /tmp/gitmem-hooks-*
+rm -rf "$STATE_ROOT"
 remove_session_registry
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
 if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
@@ -324,7 +362,7 @@ fi
 # (meaningful by tool count but no session to close)
 setup_state 10 60
 remove_session_registry
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
 if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
@@ -338,9 +376,9 @@ fi
 # Test 2.9: THE REAL BUG — No state dir + active session registry → allows stop
 # (Plugin SessionStart hook didn't fire, user called session_start manually,
 #  but no tracking data exists. Must NOT block with bogus duration calculation.)
-rm -rf /tmp/gitmem-hooks-*
+rm -rf "$STATE_ROOT"
 create_session_registry "test-session"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
 if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
@@ -352,10 +390,10 @@ else
 fi
 
 # Test 2.10: No state dir + active session → creates state dir for next time
-rm -rf /tmp/gitmem-hooks-*
+rm -rf "$STATE_ROOT"
 create_session_registry "test-session"
-echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null > /dev/null
-if [ -d "/tmp/gitmem-hooks-test-$$" ] && [ -f "/tmp/gitmem-hooks-test-$$/start_time" ]; then
+echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null > /dev/null
+if [ -d "$STATE_DIR" ] && [ -f "$STATE_DIR/start_time" ]; then
     pass "No state dir + session → creates state dir for future tracking"
 else
     fail "No state dir + session → creates state dir" \
@@ -372,7 +410,7 @@ echo -e "${YELLOW}=== PreToolUse Hook (Recall Check) ===${NC}"
 
 # Test 3.1: No active session → passes silently
 remove_session_registry
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
     bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
@@ -388,7 +426,7 @@ fi
 setup_state 3 60  # Only 3 calls — below the 10-call nag threshold
 create_session_registry "test-session"
 create_session_data "test-session" "[]" "[]"
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"ls -la"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | \
     bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
@@ -405,7 +443,7 @@ fi
 setup_state 12 0
 create_session_registry "test-session"
 create_session_data "test-session" "[]" "[]"
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"npm test"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"npm test"}}' | \
     bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 
 if echo "$OUTPUT" | grep -q "RECALL REMINDER"; then
@@ -421,7 +459,7 @@ fi
 setup_state 15 0
 create_session_registry "test-session"
 create_session_data "test-session" "[]" "[]"
-OUTPUT=$(echo '{"tool_name":"Write","tool_input":{"file_path":"/path/to/component.ts"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Write","tool_input":{"file_path":"/path/to/component.ts"}}' | \
     bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 
 if echo "$OUTPUT" | grep -q "RECALL REMINDER"; then
@@ -437,7 +475,7 @@ setup_state 0 0
 create_session_registry "test-session"
 SCARS='[{"scar_id":"s1","scar_title":"Test scar","scar_severity":"high","surfaced_at":"2026-01-01T00:00:00Z","source":"recall"}]'
 create_session_data "test-session" "$SCARS" "[]"
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"npm test"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"npm test"}}' | \
     bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 
 if echo "$OUTPUT" | grep -q "block"; then
@@ -453,7 +491,7 @@ setup_state 0 0
 create_session_registry "test-session"
 SCARS='[{"scar_id":"s1","scar_title":"Test scar","scar_severity":"high","surfaced_at":"2026-01-01T00:00:00Z","source":"recall"}]'
 create_session_data "test-session" "$SCARS" "[]"
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
     bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 
 if echo "$OUTPUT" | grep -q "block"; then
@@ -469,10 +507,10 @@ setup_state 15 0
 create_session_registry "test-session"
 create_session_data "test-session" "[]" "[]"
 # First call triggers nag
-echo '{"tool_name":"Bash","tool_input":{"command":"npm test"}}' | \
+echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"npm test"}}' | \
     bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null > /dev/null
 # Second call within 90s — should be suppressed
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"npm run build"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"npm run build"}}' | \
     bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 
 if [ -z "$OUTPUT" ]; then
@@ -489,7 +527,7 @@ create_session_registry "test-session"
 SCARS='[{"scar_id":"s1","scar_title":"Test scar","scar_severity":"high","surfaced_at":"2026-01-01T00:00:00Z","source":"recall"}]'
 CONFS='[{"scar_id":"s1","decision":"APPLYING","evidence":"test"}]'
 create_session_data "test-session" "$SCARS" "$CONFS"
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"npm test"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"npm test"}}' | \
     bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 
 if [ -z "$OUTPUT" ]; then
@@ -501,7 +539,7 @@ else
 fi
 
 # Clean up
-rm -rf /tmp/gitmem-hooks-*
+rm -rf "$STATE_ROOT"
 
 # ============================================================================
 # TEST GROUP 4: post-tool-use.sh (PostToolUse hook — audit trail)
@@ -512,28 +550,28 @@ echo -e "${YELLOW}=== PostToolUse Hook (Audit Trail) ===${NC}"
 
 # Test 4.1: No active session → passes silently (no audit written)
 remove_session_registry
-rm -rf /tmp/gitmem-hooks-*
+rm -rf "$STATE_ROOT"
 setup_state 0 0
-OUTPUT=$(echo '{"tool_name":"mcp__gitmem__recall","tool_input":{"query":"test"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"mcp__gitmem__recall","tool_input":{"query":"test"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null)
 EXIT_CODE=$?
 
-if [ $EXIT_CODE -eq 0 ] && [ -z "$OUTPUT" ] && [ ! -f "/tmp/gitmem-hooks-test-$$/audit.jsonl" ]; then
+if [ $EXIT_CODE -eq 0 ] && [ -z "$OUTPUT" ] && [ ! -f "$STATE_DIR/audit.jsonl" ]; then
     pass "No active session → no audit written"
 else
     fail "No active session → no audit written" \
          "exit 0, no output, no audit.jsonl" \
-         "exit=$EXIT_CODE, output='$OUTPUT', audit exists=$([ -f /tmp/gitmem-hooks-test-$$/audit.jsonl ] && echo yes || echo no)"
+         "exit=$EXIT_CODE, output='$OUTPUT', audit exists=$([ -f $STATE_DIR/audit.jsonl ] && echo yes || echo no)"
 fi
 
 # Test 4.2: recall call → LOOKED event logged
 setup_state 0 0
 create_session_registry "test-session"
-OUTPUT=$(echo '{"tool_name":"mcp__gitmem__recall","tool_input":{"query":"deployment verification"}}' | \
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"mcp__gitmem__recall","tool_input":{"query":"deployment verification"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null)
 EXIT_CODE=$?
 
-AUDIT_FILE="/tmp/gitmem-hooks-test-$$/audit.jsonl"
+AUDIT_FILE="$STATE_DIR/audit.jsonl"
 if [ $EXIT_CODE -eq 0 ] && [ -f "$AUDIT_FILE" ] && grep -q '"type":"LOOKED"' "$AUDIT_FILE"; then
     pass "recall call → LOOKED event in audit.jsonl"
 else
@@ -545,8 +583,8 @@ fi
 # Test 4.3: Consequential Bash (git push) → ACTION event logged
 setup_state 0 0
 create_session_registry "test-session"
-rm -f "/tmp/gitmem-hooks-test-$$/audit.jsonl"
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
+rm -f "$STATE_DIR/audit.jsonl"
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null)
 
 if [ -f "$AUDIT_FILE" ] && grep -q '"type":"ACTION"' "$AUDIT_FILE" && grep -q 'git push' "$AUDIT_FILE"; then
@@ -560,8 +598,8 @@ fi
 # Test 4.4: Non-consequential Bash (ls) → no audit entry
 setup_state 0 0
 create_session_registry "test-session"
-rm -f "/tmp/gitmem-hooks-test-$$/audit.jsonl"
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"ls -la"}}' | \
+rm -f "$STATE_DIR/audit.jsonl"
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"ls -la"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null)
 EXIT_CODE=$?
 
@@ -576,8 +614,8 @@ fi
 # Test 4.5: Write .sql file → ACTION event
 setup_state 0 0
 create_session_registry "test-session"
-rm -f "/tmp/gitmem-hooks-test-$$/audit.jsonl"
-OUTPUT=$(echo '{"tool_name":"Write","tool_input":{"file_path":"/path/to/migration.sql"}}' | \
+rm -f "$STATE_DIR/audit.jsonl"
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Write","tool_input":{"file_path":"/path/to/migration.sql"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null)
 
 if [ -f "$AUDIT_FILE" ] && grep -q '"type":"ACTION"' "$AUDIT_FILE" && grep -q 'migration.sql' "$AUDIT_FILE"; then
@@ -591,8 +629,8 @@ fi
 # Test 4.9: Write .ts file → no audit entry (non-sensitive)
 setup_state 0 0
 create_session_registry "test-session"
-rm -f "/tmp/gitmem-hooks-test-$$/audit.jsonl"
-OUTPUT=$(echo '{"tool_name":"Write","tool_input":{"file_path":"/path/to/component.ts"}}' | \
+rm -f "$STATE_DIR/audit.jsonl"
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Write","tool_input":{"file_path":"/path/to/component.ts"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null)
 
 if [ ! -f "$AUDIT_FILE" ]; then
@@ -606,12 +644,12 @@ fi
 # Test 4.10: Multiple events → JSONL appends (multiple lines)
 setup_state 0 0
 create_session_registry "test-session"
-rm -f "/tmp/gitmem-hooks-test-$$/audit.jsonl"
-echo '{"tool_name":"mcp__gitmem__recall","tool_input":{"query":"test"}}' | \
+rm -f "$STATE_DIR/audit.jsonl"
+echo '{"session_id":"hook-test","tool_name":"mcp__gitmem__recall","tool_input":{"query":"test"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null
-echo '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
+echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null
-echo '{"tool_name":"mcp__gitmem__search","tool_input":{"query":"hooks"}}' | \
+echo '{"session_id":"hook-test","tool_name":"mcp__gitmem__search","tool_input":{"query":"hooks"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null
 
 LINE_COUNT=$(wc -l < "$AUDIT_FILE" 2>/dev/null || echo "0")
@@ -629,8 +667,8 @@ fi
 # Test 4.11: Hook always exits 0 (never blocks)
 setup_state 0 0
 create_session_registry "test-session"
-rm -f "/tmp/gitmem-hooks-test-$$/audit.jsonl"
-echo '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
+rm -f "$STATE_DIR/audit.jsonl"
+echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | \
     bash "$SCRIPT_DIR/scripts/post-tool-use.sh" 2>/dev/null
 EXIT_CODE=$?
 
@@ -643,7 +681,7 @@ else
 fi
 
 # Clean up
-rm -rf /tmp/gitmem-hooks-*
+rm -rf "$STATE_ROOT"
 
 # ============================================================================
 # TEST GROUP: .gitmem root resolution (GIT-99)
@@ -679,7 +717,7 @@ GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" GITMEM_DIR="rel/.gitmem")
 setup_state 10 60
 create_session_registry "test-session"
 echo '{"sessions":[]}' > "$R_CWD/.gitmem/active-sessions.json"
-OUTPUT=$( cd "$R_CWD" && echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null )
+OUTPUT=$( cd "$R_CWD" && echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null )
 echo "$OUTPUT" | grep -q '"decision": "block"' && pass "Stop hook reads GITMEM_DIR from an unrelated cwd (decoy cwd/.gitmem ignored)" \
     || fail "Stop hook cwd independence" "block" "$OUTPUT"
 
@@ -699,7 +737,8 @@ echo "$OUTPUT" | (command -v node >/dev/null && node -e 'let d="";process.stdin.
 Q_DIR="$TMPDIR/q\"uote/.gitmem"; mkdir -p "$Q_DIR"
 echo '{"sessions":[{"session_id":"q"}]}' > "$Q_DIR/active-sessions.json"
 setup_state 10 60
-OUTPUT=$( GITMEM_DIR="$Q_DIR" bash -c 'echo "{}" | bash "$0/scripts/session-close-check.sh"' "$SCRIPT_DIR" 2>/dev/null )
+mkdir -p "$Q_DIR/hook-state"; cp -R "$STATE_DIR" "$Q_DIR/hook-state/"
+OUTPUT=$( echo "$IN" | GITMEM_DIR="$Q_DIR" bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null )
 echo "$OUTPUT" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{if(JSON.parse(d).decision!=="block")process.exit(1)})' 2>/dev/null \
     && pass "store path with a quote: still blocks, valid JSON" \
     || fail "store path with a quote" "valid JSON, decision block" "$OUTPUT"
@@ -710,13 +749,13 @@ while kill -0 "$DEAD_PID" 2>/dev/null; do DEAD_PID=$((DEAD_PID - 1)); done
 HOST=$(hostname)
 setup_state 10 60
 echo "{\"sessions\":[{\"session_id\":\"dead-one\",\"pid\":$DEAD_PID,\"hostname\":\"$HOST\",\"started_at\":\"2026-09-21T00:00:00Z\"}]}" > "$GITMEM_DIR/active-sessions.json"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 ! echo "$OUTPUT" | grep -q "block" && pass "Stop hook ignores a registry entry whose server pid is dead" \
     || fail "dead pid skipped (Stop)" "no block" "$OUTPUT"
 
 setup_state 10 60
 echo "{\"sessions\":[{\"session_id\":\"dead-one\",\"pid\":$DEAD_PID,\"hostname\":\"other-host-$HOST\",\"started_at\":\"2026-09-21T00:00:00Z\"}]}" > "$GITMEM_DIR/active-sessions.json"
-OUTPUT=$(echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
+OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 echo "$OUTPUT" | grep -q "block" && pass "an entry from another host is kept (its pid cannot be checked here)" \
     || fail "other-host entry kept" "block" "$OUTPUT"
 
@@ -731,7 +770,7 @@ GOT=$(bash -c '. "$0/scripts/resolve-root.sh"; gitmem_live_session_ids | tr "\n"
 [ "$GOT" = "live-old " ] && pass "gitmem_live_session_ids: newest first, dead pid skipped" \
     || fail "live session ids" "live-old" "$GOT"
 setup_state 0 0
-OUTPUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
+OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 echo "$OUTPUT" | grep -q "block" && pass "recall-check reads the live session's scars (dead newer entry skipped)" \
     || fail "recall-check live session" "block on unconfirmed scar of live-old" "$OUTPUT"
 
@@ -751,24 +790,6 @@ remove_session_registry
 
 echo ""
 echo -e "${YELLOW}=== Portability (GIT-116) ===${NC}"
-
-# A PATH holding every command on the current PATH except the ones named.
-path_without() {
-    local out="$1"; shift
-    mkdir -p "$out"
-    local d f n old_ifs="$IFS"
-    IFS=:
-    for d in $PATH; do
-        [ -d "$d" ] || continue
-        for f in "$d"/*; do
-            n=$(basename "$f")
-            [ -x "$f" ] && [ ! -e "$out/$n" ] && ln -s "$f" "$out/$n" 2>/dev/null || true
-        done
-    done
-    IFS="$old_ifs"
-    for n in "$@"; do rm -f "$out/$n"; done
-    echo "$out"
-}
 
 # A fake installed package: hooks/scripts next to dist/hooks/quick-retrieve.js.
 PKG="$TMPDIR/pkg"
@@ -813,7 +834,7 @@ echo "$OUT" | grep -q "STUB-SCAR" && pass "copied hooks find gitmem-mcp in npx's
 # session-start: no pgrep must not stall the 10 s hook for the 7 s gate.
 NO_PGREP_PATH=$(path_without "$TMPDIR/bin-no-pgrep" pgrep)
 T0=$(date +%s)
-OUT=$(echo '{}' | GITMEM_ENABLED=true PATH="$NO_PGREP_PATH" bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null) || true
+OUT=$(echo "$IN" | GITMEM_ENABLED=true PATH="$NO_PGREP_PATH" bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null) || true
 ELAPSED=$(( $(date +%s) - T0 ))
 [ "$ELAPSED" -lt 4 ] && echo "$OUT" | grep -q "SESSION START" \
     && pass "session-start without pgrep does not stall (${ELAPSED}s)" \
@@ -821,7 +842,7 @@ ELAPSED=$(( $(date +%s) - T0 ))
 
 # session-start: an unwritable debug log must not kill the hook under set -e.
 BAD_TMP="$TMPDIR/bad-tmp"; mkdir -p "$BAD_TMP/gitmem-hooks-plugin-debug-$(id -u).log"
-OUT=$(echo '{}' | GITMEM_ENABLED=true TMPDIR="$BAD_TMP" PATH="$NO_PGREP_PATH" bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null) || true
+OUT=$(echo "$IN" | GITMEM_ENABLED=true TMPDIR="$BAD_TMP" PATH="$NO_PGREP_PATH" bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null) || true
 echo "$OUT" | grep -q "SESSION START" && pass "session-start survives an unwritable debug log" \
     || fail "unwritable debug log" "SESSION START" "$OUT"
 
@@ -887,7 +908,7 @@ SCAR_A2='{"scar_id":"aaaa2222","scar_title":"Scar A2","scar_severity":"high","su
 SCAR_B='{"scar_id":"bbbb1111","scar_title":"Scar B","scar_severity":"high","surfaced_at":"2026-01-01T00:00:00Z","source":"recall"}'
 CONF_A='{"scar_id":"aaaa1111","decision":"N_A","evidence":"x"}'
 CONF_B='{"scar_id":"bbbb1111","decision":"N_A","evidence":"x"}'
-PUSH='{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}'
+PUSH='{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"git push origin main"}}'
 
 # Two live sessions (server pid = this shell, alive): A owned by client 1111,
 # B owned by client 2222 and started later, so B is the newest.
@@ -956,6 +977,87 @@ OUT=$(env -u GITMEM_CLIENT_PID REG="$TMPDIR/.gitmem/active-sessions.json" HOOK="
     process.stdout.write(r.stdout);' 2>/dev/null)
 echo "$OUT" | grep -q '"decision": "block"' && pass "client detected from process ancestry (no override) → own session gated" \
     || fail "ancestry detection" "block" "$OUT"
+
+remove_session_registry
+
+# ============================================================================
+# TEST GROUP: one state folder per session, and none left behind (GIT-138)
+# ============================================================================
+
+echo ""
+echo -e "${YELLOW}=== Session State (GIT-138) ===${NC}"
+
+run_hook() { echo "$2" | GITMEM_ENABLED=true PATH="$NO_PGREP_PATH" bash "$SCRIPT_DIR/scripts/$1.sh" 2>/dev/null || true; }
+folders() { find "$1" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' '; }
+input() { echo "{\"session_id\":\"$1\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$2\",\"session_id\":\"not-this-one\"}}"; }
+days_ago() { node -e 'const t=Date.now()/1000-86400*process.argv[1];for(const f of process.argv.slice(2))require("fs").utimesSync(f,t,t)' "$@"; }
+# Pruning runs in the background.
+wait_folders() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ "$(folders "$1")" = "$2" ] && return 0; sleep 0.25; done; return 1; }
+
+rm -rf "$STATE_ROOT"; create_session_registry "test-session"; create_session_data "test-session"
+
+# All of them in one folder, each run a new process, as the client runs them.
+run_hook session-start "$(input one ls)" >/dev/null
+run_hook recall-check "$(input one ls)" >/dev/null
+run_hook recall-check "$(input one 'git push')" >/dev/null
+run_hook post-tool-use "$(input one 'git push')" >/dev/null
+run_hook session-close-check "$(input one ls)" >/dev/null
+[ "$(ls "$STATE_ROOT")" = "one" ] && [ "$(cat "$STATE_ROOT/one/tool_call_count")" = "2" ] && [ -s "$STATE_ROOT/one/audit.jsonl" ] \
+    && pass "all four hooks share one folder, named by the input's own session_id" \
+    || fail "one folder per session" "one/ with count 2 and an audit entry" "$(ls "$STATE_ROOT") count=$(cat "$STATE_ROOT"/*/tool_call_count 2>/dev/null)"
+
+run_hook session-start "$(input one ls)" >/dev/null
+[ "$(cat "$STATE_ROOT/one/tool_call_count")" = "2" ] && pass "SessionStart again in the same session (compaction) keeps its counters" \
+    || fail "compaction keeps counters" "2" "$(cat "$STATE_ROOT/one/tool_call_count")"
+
+# The nag, counted by the hooks themselves.
+FIRST=0
+for N in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
+    run_hook recall-check "$(input nag ls)" | grep -q "RECALL REMINDER" && [ "$FIRST" = "0" ] && FIRST=$N
+done
+[ "$FIRST" = "11" ] && pass "recall nag fires on the 11th tool call of a session" || fail "recall nag" "first at call 11" "first at call $FIRST"
+
+# No usable id: no state, never a folder named after a pid.
+rm -rf "$STATE_ROOT"
+for BAD in '{}' 'not json' '{"session_id":""}' '{"session_id":7}' '{"session_id":"../../sessions"}' '{"session_id":".."}' '{"tool_input":{"session_id":"x"}}'; do
+    for H in session-start recall-check post-tool-use session-close-check session-end; do run_hook $H "$BAD" >/dev/null; done
+done
+[ "$(folders "$STATE_ROOT")" = "0" ] && [ -d "$GITMEM_DIR/sessions/test-session" ] && pass "no usable session id → no state kept, nothing else touched" \
+    || fail "no session id" "no folders, sessions/ intact" "$(ls -R "$STATE_ROOT" 2>&1)"
+create_session_data "test-session" "[$SCAR_A]" "[]"
+run_hook recall-check '{"tool_name":"Bash","tool_input":{"command":"git push"}}' | grep -q '"decision": "block"' \
+    && pass "the confirmation gate still blocks without a session id" || fail "gate without id" "block" "no block"
+
+# Cursor names it conversation_id.
+run_hook session-start '{"conversation_id":"cur-1"}' >/dev/null
+[ -d "$STATE_ROOT/cur-1" ] && pass "conversation_id is used when there is no session_id" || fail "conversation_id" "cur-1" "$(ls "$STATE_ROOT" 2>&1)"
+
+# 20 sessions, started, used and ended.
+rm -rf "$STATE_ROOT"; PEAK=0
+for N in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    run_hook session-start "$(input "s-$N" ls)" >/dev/null; run_hook recall-check "$(input "s-$N" ls)" >/dev/null
+done
+PEAK=$(folders "$STATE_ROOT")
+for N in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do run_hook session-end "$(input "s-$N" ls)" >/dev/null; done
+[ "$PEAK" = "20" ] && [ "$(folders "$STATE_ROOT")" = "0" ] && [ "$(folders "$GITMEM_LEGACY_STATE_PARENT")" = "0" ] \
+    && pass "20 sessions started and ended → 0 state folders" || fail "20 sessions" "20 then 0" "$PEAK then $(folders "$STATE_ROOT")"
+
+# Left behind: 50 old ones here, 50 in the old location. A session that has been
+# open for two days and is still in use is not left behind.
+OLD=()
+for N in $(seq 1 50); do
+    for D in "$STATE_ROOT/old-$N" "$GITMEM_LEGACY_STATE_PARENT/gitmem-hooks-$N"; do mkdir -p "$D"; echo 1 > "$D/tool_call_count"; OLD+=("$D"); done
+done
+mkdir -p "$STATE_ROOT/long-session" "$GITMEM_LEGACY_STATE_PARENT/gitmem-hooks-live" "$GITMEM_LEGACY_STATE_PARENT/someone-elses"
+echo 5 > "$STATE_ROOT/long-session/tool_call_count"
+days_ago 2 "${OLD[@]}" "$STATE_ROOT/long-session" "$GITMEM_LEGACY_STATE_PARENT/someone-elses"
+run_hook recall-check "$(input long-session ls)" >/dev/null
+run_hook session-start "$(input fresh ls)" >/dev/null
+wait_folders "$STATE_ROOT" 2; wait_folders "$GITMEM_LEGACY_STATE_PARENT" 2
+[ "$(ls "$STATE_ROOT" | tr '\n' ' ')" = "fresh long-session " ] && pass "one session start removes 50 stale folders, keeps a two-day-old session in use" \
+    || fail "stale folders" "fresh long-session" "$(ls "$STATE_ROOT" | head -5)"
+[ "$(ls "$GITMEM_LEGACY_STATE_PARENT" | tr '\n' ' ')" = "gitmem-hooks-live someone-elses " ] && pass "and 50 in the old temp location, touching nothing else there" \
+    || fail "old location" "gitmem-hooks-live someone-elses" "$(ls "$GITMEM_LEGACY_STATE_PARENT" | head -5)"
 
 remove_session_registry
 

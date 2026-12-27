@@ -33,7 +33,8 @@ function cleanEnv(): Record<string, string> {
     if (v !== undefined && !/^(GITMEM_|SUPABASE_|OPENAI_|OPENROUTER_)/.test(k)) env[k] = v;
   }
   // GITMEM_DIR/GITMEM_HOME blank as well: createMcpClient layers process.env underneath.
-  return { ...env, HOME: home, GITMEM_DIR: "", GITMEM_HOME: "", NO_COLOR: "1", GITMEM_TIER: "free", SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "" };
+  // The hook clears old state folders from /tmp (GIT-138): not from the real one.
+  return { ...env, HOME: home, GITMEM_LEGACY_STATE_PARENT: join(home, "legacy-tmp"), GITMEM_DIR: "", GITMEM_HOME: "", NO_COLOR: "1", GITMEM_TIER: "free", SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "" };
 }
 
 async function run(cmd: string, args: string[], input?: string) {

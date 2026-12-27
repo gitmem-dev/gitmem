@@ -21,8 +21,13 @@ HOOK_INPUT=$(cat -)
 # Infinite loop guard
 # ============================================================================
 
-SESSION_ID="${CLAUDE_SESSION_ID:-$$}"
-STATE_DIR="/tmp/gitmem-hooks-${SESSION_ID}"
+# GIT-99: resolve .gitmem the way the server does, not from cwd.
+. "$(dirname "${BASH_SOURCE[0]}")/resolve-root.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/hook-state.sh"
+STATE_DIR=$(gitmem_state_dir "$HOOK_INPUT")
+
+# GIT-138: with no session id there is nothing to go by, so do not enforce.
+[ -n "$STATE_DIR" ] || exit 0
 
 if [ -f "$STATE_DIR/stop_hook_active" ]; then
     # Already fired once and blocked — don't block again
@@ -35,8 +40,6 @@ fi
 
 IS_MEANINGFUL=false
 
-# GIT-99: resolve .gitmem the way the server does, not from cwd.
-. "$(dirname "${BASH_SOURCE[0]}")/resolve-root.sh"
 # A live registry entry means a session is open. Entries whose server pid is
 # dead are skipped: nobody can close those from here (GIT-99).
 SESSION_STARTED=false
@@ -49,7 +52,7 @@ if [ ! -d "$STATE_DIR" ]; then
     if [ "$SESSION_STARTED" = "true" ]; then
         # Session exists but no tracking — create state dir NOW so future
         # Stop attempts can track from this point forward.
-        mkdir -p "$STATE_DIR"
+        gitmem_open_state "$STATE_DIR" || exit 0
         date +%s > "$STATE_DIR/start_time"
         echo "0" > "$STATE_DIR/tool_call_count"
     fi
@@ -91,7 +94,7 @@ fi
 if [ "$SESSION_STARTED" = "true" ]; then
     # Registry still has entries → session not closed
     # Set guard flag to prevent infinite blocking
-    mkdir -p "$STATE_DIR"
+    gitmem_open_state "$STATE_DIR" || exit 0
     touch "$STATE_DIR/stop_hook_active"
 
     # GIT-137: same questions and field names as src/constants/closing-questions.ts

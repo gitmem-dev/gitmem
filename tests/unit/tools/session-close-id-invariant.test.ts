@@ -429,15 +429,15 @@ describe("the Stop hook's instruction and the server's reader agree (GIT-122)", 
     fs.writeFileSync(path.join(root.dir, "active-sessions.json"), JSON.stringify({ sessions: [{ session_id: A }, { session_id: B }] }));
 
     const hookSession = `git122-${process.pid}`;
-    const state = `/tmp/gitmem-hooks-${hookSession}`;
+    const state = path.join(root.dir, "hook-state", hookSession);
     fs.mkdirSync(state, { recursive: true });
     fs.writeFileSync(path.join(state, "tool_call_count"), "10");
     fs.writeFileSync(path.join(state, "start_time"), String(Math.floor(Date.now() / 1000) - 600));
     let reason: string;
     try {
       const out = execFileSync("bash", [HOOK], {
-        input: "{}",
-        env: { PATH: process.env.PATH!, HOME: root.dir, GITMEM_DIR: root.dir, CLAUDE_SESSION_ID: hookSession },
+        input: JSON.stringify({ session_id: hookSession }),
+        env: { PATH: process.env.PATH!, HOME: root.dir, GITMEM_DIR: root.dir },
       }).toString();
       reason = JSON.parse(out).reason;
     } finally {

@@ -683,28 +683,26 @@ OUTPUT=$( cd "$R_CWD" && echo '{}' | bash "$SCRIPT_DIR/scripts/session-close-che
 echo "$OUTPUT" | grep -q '"decision": "block"' && pass "Stop hook reads GITMEM_DIR from an unrelated cwd (decoy cwd/.gitmem ignored)" \
     || fail "Stop hook cwd independence" "block" "$OUTPUT"
 
-# The Stop hook names the absolute payload path it resolved.
-PAYLOAD_EXPECTED="$GITMEM_DIR/closing-payload.json"
-echo "$OUTPUT" | grep -qF "WRITE structured payload to $PAYLOAD_EXPECTED (this exact absolute path" \
-    && pass "Stop hook text prints the resolved absolute payload path" \
-    || fail "Stop hook payload path" "$PAYLOAD_EXPECTED" "$OUTPUT"
-# GIT-122: the instruction tells the agent to put its own session_id in the
-# payload, because the shared root file is only read when it names its session.
-echo "$OUTPUT" | grep -qF 'with \"session_id\" (YOUR session id from session_start' \
-    && pass "Stop hook text tells the agent to include session_id in the payload" \
-    || fail "Stop hook session_id instruction" 'with "session_id" (YOUR session id' "$OUTPUT"
+# GIT-137: the Stop hook asks for one session_close call and names no file.
+echo "$OUTPUT" | grep -qF "CALL session_close ONCE" && ! echo "$OUTPUT" | grep -qF "closing-payload" \
+    && pass "Stop hook text asks for one session_close call, no payload file" \
+    || fail "Stop hook one call" "CALL session_close ONCE, no closing-payload" "$OUTPUT"
+# GIT-122: the agent has to name its own session.
+echo "$OUTPUT" | grep -qF 'session_id (YOUR session id from session_start)' \
+    && pass "Stop hook text tells the agent to pass its own session_id" \
+    || fail "Stop hook session_id instruction" 'session_id (YOUR session id' "$OUTPUT"
 echo "$OUTPUT" | (command -v node >/dev/null && node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{JSON.parse(d)})' 2>/dev/null) \
-    && pass "Stop hook output with the path is valid JSON" \
+    && pass "Stop hook output is valid JSON" \
     || fail "Stop hook JSON" "parseable JSON" "$OUTPUT"
 
-# A path that needs escaping still yields valid JSON.
+# A store path with a quote in it still blocks, with valid JSON.
 Q_DIR="$TMPDIR/q\"uote/.gitmem"; mkdir -p "$Q_DIR"
 echo '{"sessions":[{"session_id":"q"}]}' > "$Q_DIR/active-sessions.json"
 setup_state 10 60
 OUTPUT=$( GITMEM_DIR="$Q_DIR" bash -c 'echo "{}" | bash "$0/scripts/session-close-check.sh"' "$SCRIPT_DIR" 2>/dev/null )
-echo "$OUTPUT" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const j=JSON.parse(d);if(!j.reason.includes(process.argv[1]))process.exit(1)})' "$Q_DIR/closing-payload.json" 2>/dev/null \
-    && pass "payload path with a quote is JSON-escaped" \
-    || fail "payload path escaping" "valid JSON containing $Q_DIR/closing-payload.json" "$OUTPUT"
+echo "$OUTPUT" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{if(JSON.parse(d).decision!=="block")process.exit(1)})' 2>/dev/null \
+    && pass "store path with a quote: still blocks, valid JSON" \
+    || fail "store path with a quote" "valid JSON, decision block" "$OUTPUT"
 
 # Registry entries whose pid is dead on this host are skipped.
 DEAD_PID=99999999

@@ -7,14 +7,40 @@ description: "Persist session with compliance validation."
 
 **Tier:** Free · **Aliases:** `gitmem-sc`, `gm-close`
 
-Persist session with compliance validation. IMPORTANT: Before calling this tool, write all heavy payload data (closing_reflection, task_completion, human_corrections, scars_to_record, open_threads, decisions, learnings_created) to `gitmem_dir`/closing-payload.json using your file write tool — the gitmem_dir path is returned by session_start (also shown in session start display as 'Payload path'). Then call this tool with ONLY session_id and close_type. The tool reads the payload file automatically and deletes it after processing. Output the display field verbatim as your response — tool results are collapsed in the CLI.
+Persist session with compliance validation. For a standard close, pass closing_reflection, human_corrections and the other fields as parameters of this one call. No file is needed. task_completion is auto-generated.
 
 ## Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `session_id` | string | Yes | Session ID from session_start |
-| `close_type` | `"standard"` \| `"quick"` \| `"autonomous"` | Yes | Type of close (standard requires full reflection) |
+| `session_id` | string | No | Session ID from session_start |
+| `gitmem_session_id` | string | No | Same as session_id — prefer this one. Some MCP clients and proxies strip a parameter named session_id, so the close would not know which session you mean. If both are given and differ, the close is refused. |
+| `close_type` | `"standard"` \| `"quick"` \| `"autonomous"` | Yes | Type of close (standard requires closing_reflection and human_corrections) |
+| `closing_reflection` | object | No | Your answers to the 9 closing questions. Required for a standard close. Fields: what_broke, what_took_longer, do_differently, what_worked, wrong_assumption, scars_applied, institutional_memory_items, collaborative_dynamic, rapport_notes. |
+| `human_corrections` | string | No | What the human added or corrected, or 'none'. Required for a standard close. |
+| `learnings_created` | string[] | No | Titles or ids of the learnings created this session |
+| `open_threads` | string[] | No | Work left open, one line each. Carried into the next session. |
+| `decisions` | object[] | No | Decisions made this session that create_decision has not already recorded |
+| `scars_to_record` | object[] | No | Rarely needed: scars_applied in closing_reflection is recorded automatically |
 | `linear_issue` | string | No | Associated Linear issue |
 | `ceremony_duration_ms` | number | No | End-to-end ceremony duration from agent perspective (in milliseconds) |
+| `reclose` | boolean | No | Replace the close of a session that is already closed. Without it, closing a closed session is refused. |
+
+### decisions items
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `title` | string | Yes |  |
+| `decision` | string | Yes |  |
+| `rationale` | string | Yes |  |
+| `alternatives_considered` | string[] | No |  |
+
+### scars_to_record items
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `scar_identifier` | string | Yes | Scar id or title |
+| `reference_type` | `"explicit"` \| `"implicit"` \| `"acknowledged"` \| `"refuted"` \| `"none"` | Yes |  |
+| `reference_context` | string | Yes | How the scar was used |
+| `surfaced_at` | string | Yes | ISO timestamp |
 

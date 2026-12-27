@@ -1,19 +1,21 @@
 /**
  * Single Source of Truth: Closing Reflection Questions
  *
- * All 7 closing questions defined once. Used by:
+ * All 9 closing questions defined once. Used by:
  * - definitions.ts (JSON schema for tool registration)
+ * - session-start.ts (payload schema)
  * - compliance-validator.ts (validation error messages)
  * - schemas/session-close.ts (Zod schema)
  * - types/index.ts (ClosingReflection interface)
  *
- * Changing a question here propagates everywhere.
+ * The init templates and the Stop hook are text and repeat them;
+ * tests/unit/closing-instructions.test.ts fails when they disagree (GIT-137).
  */
 
 export interface ClosingQuestion {
   /** Field name in closing_reflection object */
   key: string;
-  /** Question number (Q1-Q7) */
+  /** Question number (Q1-Q9) */
   number: number;
   /** Full question text */
   question: string;
@@ -85,6 +87,22 @@ export const CLOSING_QUESTIONS: ClosingQuestion[] = [
     required: false,
     fieldType: "string",
   },
+  {
+    key: "collaborative_dynamic",
+    number: 8,
+    question: "How did the human prefer to work this session?",
+    memoryType: null,
+    required: false,
+    fieldType: "string",
+  },
+  {
+    key: "rapport_notes",
+    number: 9,
+    question: "What collaborative dynamic worked or didn't?",
+    memoryType: null,
+    required: false,
+    fieldType: "string",
+  },
 ];
 
 /**
@@ -98,9 +116,10 @@ export function closingReflectionSchemaProperties(): Record<string, unknown> {
       properties[q.key] = {
         type: "array",
         items: { type: "string" },
+        description: q.question,
       };
     } else {
-      properties[q.key] = { type: "string" };
+      properties[q.key] = { type: "string", description: q.question };
     }
   }
   return properties;
@@ -113,7 +132,8 @@ export function closingReflectionSchema(): Record<string, unknown> {
   return {
     type: "object",
     properties: closingReflectionSchemaProperties(),
-    description: `Answers to ${CLOSING_QUESTIONS.length} closing questions (required for standard close)`,
+    required: CLOSING_QUESTIONS.filter((q) => q.required).map((q) => q.key),
+    description: `Your answers to the ${CLOSING_QUESTIONS.length} closing questions. Required for a standard close. Fields: ${CLOSING_QUESTIONS.map((q) => q.key).join(", ")}.`,
   };
 }
 
@@ -160,9 +180,10 @@ const REFLECTION_ALIASES: Record<string, string> = {
   capture_as_memory: "institutional_memory_items",
   memory_items: "institutional_memory_items",
   institutional_memory: "institutional_memory_items",
-  // Q8-Q9 (rapport, not in CLOSING_QUESTIONS but used)
-  q8_human_style: "human_work_style",
-  q9_dynamic: "collaborative_dynamic",
+  // Q8-Q9 (rapport)
+  q8_human_style: "collaborative_dynamic",
+  human_work_style: "collaborative_dynamic",
+  q9_dynamic: "rapport_notes",
 };
 
 /** Canonical keys from CLOSING_QUESTIONS */
@@ -178,7 +199,7 @@ export function normalizeReflectionKeys(
 ): Record<string, unknown> {
   const normalized: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(reflection)) {
-    if (CANONICAL_KEYS.has(key) || key === "human_work_style" || key === "collaborative_dynamic" || key === "rapport_notes") {
+    if (CANONICAL_KEYS.has(key)) {
       // Already canonical
       normalized[key] = value;
     } else if (REFLECTION_ALIASES[key]) {

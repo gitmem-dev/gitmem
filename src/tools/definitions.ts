@@ -12,6 +12,89 @@ import {
   hasSupabase,
   hasFullAliases,
 } from "../services/tier.js";
+import { closingReflectionSchema } from "../constants/closing-questions.js";
+
+/**
+ * session_close and its two aliases take the same parameters (GIT-137). The
+ * documented close is one call carrying everything; a payload file still works.
+ */
+const SESSION_CLOSE_INPUT_SCHEMA = {
+  type: "object" as const,
+  properties: {
+    session_id: {
+      type: "string",
+      description: "Session ID from session_start",
+    },
+    gitmem_session_id: {
+      type: "string",
+      description: "Same as session_id — prefer this one. Some MCP clients and proxies strip a parameter named session_id, so the close would not know which session you mean. If both are given and differ, the close is refused.",
+    },
+    close_type: {
+      type: "string",
+      enum: ["standard", "quick", "autonomous"],
+      description: "Type of close (standard requires closing_reflection and human_corrections)",
+    },
+    closing_reflection: closingReflectionSchema(),
+    human_corrections: {
+      type: "string",
+      description: "What the human added or corrected, or 'none'. Required for a standard close.",
+    },
+    learnings_created: {
+      type: "array",
+      items: { type: "string" },
+      description: "Titles or ids of the learnings created this session",
+    },
+    open_threads: {
+      type: "array",
+      items: { type: "string" },
+      description: "Work left open, one line each. Carried into the next session.",
+    },
+    decisions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          decision: { type: "string" },
+          rationale: { type: "string" },
+          alternatives_considered: { type: "array", items: { type: "string" } },
+        },
+        required: ["title", "decision", "rationale"],
+      },
+      description: "Decisions made this session that create_decision has not already recorded",
+    },
+    scars_to_record: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          scar_identifier: { type: "string", description: "Scar id or title" },
+          reference_type: { type: "string", enum: ["explicit", "implicit", "acknowledged", "refuted", "none"] },
+          reference_context: { type: "string", description: "How the scar was used" },
+          surfaced_at: { type: "string", description: "ISO timestamp" },
+        },
+        required: ["scar_identifier", "reference_type", "reference_context", "surfaced_at"],
+      },
+      description: "Rarely needed: scars_applied in closing_reflection is recorded automatically",
+    },
+    linear_issue: {
+      type: "string",
+      description: "Associated Linear issue",
+    },
+    ceremony_duration_ms: {
+      type: "number",
+      description: "End-to-end ceremony duration from agent perspective (in milliseconds)",
+    },
+    reclose: {
+      type: "boolean",
+      description: "Replace the close of a session that is already closed. Without it, closing a closed session is refused.",
+    },
+  },
+  required: ["close_type"],
+};
+
+const SESSION_CLOSE_HOW =
+  "For a standard close, pass closing_reflection, human_corrections and the other fields as parameters of this one call. No file is needed.";
 
 
 /**
@@ -192,46 +275,8 @@ export const TOOLS = [
   },
   {
     name: "session_close",
-    description: "Persist session with compliance validation. Two modes: (1) Write closing_reflection and other payload to {gitmem_dir}/closing-payload.json, then call with session_id + close_type. (2) Pass closing_reflection directly as a parameter (simpler). Both work — inline params override file payload. task_completion is auto-generated. DISPLAY: Output the display field verbatim.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        session_id: {
-          type: "string",
-          description: "Session ID from session_start",
-        },
-        gitmem_session_id: {
-          type: "string",
-          description: "Same as session_id — prefer this one. Some MCP clients and proxies strip a parameter named session_id, so the close would not know which session you mean. If both are given and differ, the close is refused.",
-        },
-        close_type: {
-          type: "string",
-          enum: ["standard", "quick", "autonomous"],
-          description: "Type of close (standard requires full reflection)",
-        },
-        closing_reflection: {
-          type: "object",
-          description: "Session reflection (alternative to writing closing-payload.json). Keys: what_broke, what_took_longer, do_differently, what_worked, wrong_assumption, scars_applied, institutional_memory_items, collaborative_dynamic, rapport_notes",
-        },
-        human_corrections: {
-          type: "string",
-          description: "Human corrections or 'none'",
-        },
-        linear_issue: {
-          type: "string",
-          description: "Associated Linear issue",
-        },
-        ceremony_duration_ms: {
-          type: "number",
-          description: "End-to-end ceremony duration from agent perspective (in milliseconds)",
-        },
-        reclose: {
-          type: "boolean",
-          description: "Replace the close of a session that is already closed. Without it, closing a closed session is refused.",
-        },
-      },
-      required: ["close_type"],
-    },
+    description: `Persist session with compliance validation. ${SESSION_CLOSE_HOW} task_completion is auto-generated. DISPLAY: Output the display field verbatim.`,
+    inputSchema: SESSION_CLOSE_INPUT_SCHEMA,
   },
   {
     name: "create_learning",
@@ -972,38 +1017,8 @@ export const TOOLS = [
   },
   {
     name: "gitmem-sc",
-    description: "gitmem-sc (session_close) - Close session. Two modes: (1) Write payload to closing-payload.json first, or (2) pass closing_reflection directly as param. Both work.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        session_id: {
-          type: "string",
-          description: "Session ID from session_start",
-        },
-        close_type: {
-          type: "string",
-          enum: ["standard", "quick", "autonomous"],
-          description: "Type of close (standard requires full reflection)",
-        },
-        closing_reflection: {
-          type: "object",
-          description: "Session reflection (alternative to writing closing-payload.json)",
-        },
-        human_corrections: {
-          type: "string",
-          description: "Human corrections or 'none'",
-        },
-        linear_issue: {
-          type: "string",
-          description: "Associated Linear issue",
-        },
-        ceremony_duration_ms: {
-          type: "number",
-          description: "End-to-end ceremony duration from agent perspective (in milliseconds)",
-        },
-      },
-      required: ["session_id", "close_type"],
-    },
+    description: `gitmem-sc (session_close) - Close session. ${SESSION_CLOSE_HOW}`,
+    inputSchema: SESSION_CLOSE_INPUT_SCHEMA,
   },
   {
     name: "gitmem-cl",
@@ -1669,38 +1684,8 @@ export const TOOLS = [
   },
   {
     name: "gm-close",
-    description: "gm-close (session_close) - Close session. Pass closing_reflection directly or write to closing-payload.json first.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        session_id: {
-          type: "string",
-          description: "Session ID from session_start",
-        },
-        close_type: {
-          type: "string",
-          enum: ["standard", "quick", "autonomous"],
-          description: "Type of close (standard requires full reflection)",
-        },
-        closing_reflection: {
-          type: "object",
-          description: "Session reflection (alternative to writing closing-payload.json)",
-        },
-        human_corrections: {
-          type: "string",
-          description: "Human corrections or 'none'",
-        },
-        linear_issue: {
-          type: "string",
-          description: "Associated Linear issue",
-        },
-        ceremony_duration_ms: {
-          type: "number",
-          description: "End-to-end ceremony duration from agent perspective (in milliseconds)",
-        },
-      },
-      required: ["session_id", "close_type"],
-    },
+    description: `gm-close (session_close) - Close session. ${SESSION_CLOSE_HOW}`,
+    inputSchema: SESSION_CLOSE_INPUT_SCHEMA,
   },
   {
     name: "gm-scar",

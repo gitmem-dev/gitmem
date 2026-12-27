@@ -338,4 +338,13 @@ describe("CacheService", () => {
       await expect(cache.getResult("key")).resolves.toBeNull();
     });
   });
+
+  // GIT-137: a user cleared ~/.cache while the server ran; every write failed until restart.
+  it("writes again after the results folder is deleted while running", async () => {
+    for (const gone of [join(TEST_CACHE_DIR, "results"), TEST_CACHE_DIR]) {
+      rmSync(gone, { recursive: true });
+      await cache.setResult("k", { gone }, 60_000);
+      expect((await cache.getResult<{ gone: string }>("k"))?.data).toEqual({ gone });
+    }
+  });
 });

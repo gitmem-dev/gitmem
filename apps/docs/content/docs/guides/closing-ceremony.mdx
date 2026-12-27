@@ -16,9 +16,9 @@ The closing ceremony is GitMem's session persistence ritual. It captures what ha
 
 ## Standard Close Flow
 
-### Step 1: Read Session State
+### Step 1: Find the Session ID
 
-The agent reads `.gitmem/active-sessions.json` to recover the session ID and any surfaced scars.
+The agent uses the session ID that `session_start` returned. After context compaction, calling `session_start` again resumes the same session and shows the ID.
 
 ### Step 2: Answer 9 Questions
 
@@ -36,7 +36,7 @@ The agent reflects on:
 
 ### Step 3: Human Review
 
-The agent asks: "Any corrections or additions?"
+The agent shows a short summary and asks: "Anything to add before I close this session?"
 
 This human checkpoint prevents false learnings from being persisted.
 
@@ -46,22 +46,50 @@ Any new scars, wins, or patterns identified in Q7 are created **before** session
 
 ### Step 5: Persist
 
-`session_close` writes the full session record with:
+One `session_close` call, with the answers as its parameters, writes the full session record with:
 - Close compliance metadata
 - Scar usage records
 - Open threads
 - Rapport notes for the next session
 
-## Writing the Payload
+## The Call
 
-For standard closes, write heavy data to `.gitmem/closing-payload.json` before calling `session_close`. The tool reads this file automatically.
+Pass everything as parameters of `session_close`. There is no file to write:
 
 ```json
 {
-  "closing_reflection": "Session focused on auth migration...",
-  "task_completion": "partial",
-  "scars_to_record": [],
+  "session_id": "393adb34-a80c-4c3a-b71a-bc0053b7a7ea",
+  "close_type": "standard",
+  "closing_reflection": {
+    "what_broke": "The refresh token expired during the migration",
+    "what_took_longer": "Finding which service still used cookies",
+    "do_differently": "List the token consumers first",
+    "what_worked": "Migrating one service at a time",
+    "wrong_assumption": "That every client retried on 401",
+    "scars_applied": ["Check token expiry before a migration"],
+    "institutional_memory_items": "The billing service does not retry on 401",
+    "collaborative_dynamic": "Short updates, decisions explained",
+    "rapport_notes": "Reviewing each step together worked"
+  },
+  "human_corrections": "none",
+  "learnings_created": ["Billing does not retry on 401"],
   "open_threads": ["Rate limiting still needs implementation"],
-  "decisions": ["Chose JWT over session cookies for stateless auth"]
+  "decisions": [
+    {
+      "title": "JWT over session cookies",
+      "decision": "Use JWT for service auth",
+      "rationale": "Stateless auth across services"
+    }
+  ]
 }
 ```
+
+The first five answers and `human_corrections` are required for a standard close. The timestamps in `task_completion` are filled in for you.
+
+### Using a Payload File
+
+An agent that prefers a file can write the same fields to `~/.gitmem/sessions/<session_id>/closing-payload.json` and call `session_close` with only `session_id` and `close_type`. `session_start` shows the exact path. Parameters win over the file, and the file is deleted after the close.
+
+## Updating Older Instructions
+
+Before 1.12.1, `init` wrote instructions that named a payload file gitmem no longer reads, so the first `session_close` failed. Run `npx gitmem-mcp init` again in the repo to update the gitmem section of your instructions file.

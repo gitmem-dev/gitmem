@@ -259,9 +259,9 @@ Open Composer, toggle to **Agent** mode.
 **Prompt:**
 > Close this gitmem session. Use standard close.
 
-- [ ] Agent answers the 7 reflection questions
+- [ ] Agent answers the 9 reflection questions
 - [ ] Agent asks "Any corrections or additions?"
-- [ ] After human responds, agent writes closing-payload.json
+- [ ] After human responds, agent makes one `session_close` call with the answers as parameters
 - [ ] Agent calls `session_close`
 - [ ] Session closes cleanly
 

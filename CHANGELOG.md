@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-28
+
+A patch release: install it and run `npx gitmem-mcp init` again in each repo, which updates the instructions and hook
+scripts already there. Nothing to change on the database.
+
 ### Fixed
 
 - **A standard `session_close` works in one call.** The instructions `init` writes told the agent to save the closing

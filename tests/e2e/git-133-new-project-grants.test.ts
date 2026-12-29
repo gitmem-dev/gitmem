@@ -21,7 +21,8 @@ const CUSTOMER_SQL = SETUP_SQL.slice(0, SETUP_SQL.indexOf("-- License Management
 
 let dockerAvailable = false;
 try {
-  execFileSync("docker", ["info"], { timeout: 5_000, stdio: "ignore" });
+  // The first call on a fresh CI runner has to wait for Docker to start.
+  execFileSync("docker", ["info"], { timeout: 60_000, stdio: "ignore" });
   dockerAvailable = true;
 } catch (error) {
   // Skipping is for developer machines. In CI a skip would look like a pass.

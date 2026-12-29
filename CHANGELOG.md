@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.2] - 2026-12-29
+
+A patch release for Pro: update the package and restart your editor. If gitmem works for you today, there is nothing to
+change on the database.
+
 ### Fixed
 
 - **A running Pro server no longer downloads the whole memory index every 15 minutes.** Every server did, whether or

@@ -45,6 +45,12 @@ const startupPromises: Map<string, Promise<void>> = new Map();
 let backgroundRefreshInterval: ReturnType<typeof setInterval> | null = null;
 
 /**
+ * What the store held when the index was last loaded from it, or null when the
+ * index did not come from a successful load (GitHub issue 65).
+ */
+let indexFingerprint: StoreFingerprint | null = null;
+
+/**
  * Persist scars to disk for hook process consumption.
  *
  * Hook processes (e.g., auto-retrieve-hook.sh → quick-retrieve.js) run as
@@ -185,6 +191,8 @@ export async function loadScarsFromSupabase(options: { bypassDiskCache?: boolean
    */
   ok: boolean;
   error?: string;
+  /** What the store held just before the load. */
+  fingerprint: StoreFingerprint;
 }> {
   const startTime = Date.now();
 
@@ -202,7 +210,7 @@ export async function loadScarsFromSupabase(options: { bypassDiskCache?: boolean
         `[startup] Vector cache HIT: ${cached.rows.length} learnings from disk in ${Date.now() - startTime}ms ` +
         `(${cached.bytesOnDisk} bytes on disk, bulk download skipped)`
       );
-      return { scars: cached.rows, latestUpdatedAt: fingerprint.latestUpdatedAt, source: "disk", ok: true };
+      return { scars: cached.rows, latestUpdatedAt: fingerprint.latestUpdatedAt, source: "disk", ok: true, fingerprint };
     }
     console.error(`[startup] Vector cache MISS: ${cached.reason}`);
   }
@@ -218,7 +226,7 @@ export async function loadScarsFromSupabase(options: { bypassDiskCache?: boolean
       console.error(
         `[startup] Vector cache HIT (via leader): ${fromLeader.rows.length} learnings in ${Date.now() - startTime}ms, bulk download skipped`
       );
-      return { scars: fromLeader.rows, latestUpdatedAt: fingerprint.latestUpdatedAt, source: "disk", ok: true };
+      return { scars: fromLeader.rows, latestUpdatedAt: fingerprint.latestUpdatedAt, source: "disk", ok: true, fingerprint };
     }
     console.error("[startup] Leader did not produce a usable cache — downloading");
   }
@@ -230,7 +238,7 @@ export async function loadScarsFromSupabase(options: { bypassDiskCache?: boolean
     if (!options.bypassDiskCache && fingerprint.count >= 0) {
       const synced = await deltaSyncFromCache(storeKey, fingerprint);
       if (synced) {
-        return { scars: synced, latestUpdatedAt: synced[0]?.updated_at || null, source: "network", ok: true };
+        return { scars: synced, latestUpdatedAt: synced[0]?.updated_at || null, source: "network", ok: true, fingerprint };
       }
     }
 
@@ -256,7 +264,7 @@ export async function loadScarsFromSupabase(options: { bypassDiskCache?: boolean
       writeVectorCache(storeKey, fingerprint, learnings);
     }
 
-    return { scars: learnings, latestUpdatedAt, source: "network", ok: true };
+    return { scars: learnings, latestUpdatedAt, source: "network", ok: true, fingerprint };
   } catch (error) {
     // GIT-118: this returned [] with no flag, and every caller reinitialised
     // the index and the hooks' scar cache with it — one failed request emptied
@@ -266,8 +274,8 @@ export async function loadScarsFromSupabase(options: { bypassDiskCache?: boolean
     console.error("[startup] Failed to load learnings:", message);
     const stale = readVectorCacheBase<ScarWithEmbedding>(storeKey);
     return stale && stale.length > 0
-      ? { scars: stale, latestUpdatedAt: stale[0]?.updated_at || null, source: "disk-stale", ok: false, error: message }
-      : { scars: [], latestUpdatedAt: null, source: "network", ok: false, error: message };
+      ? { scars: stale, latestUpdatedAt: stale[0]?.updated_at || null, source: "disk-stale", ok: false, error: message, fingerprint }
+      : { scars: [], latestUpdatedAt: null, source: "network", ok: false, error: message, fingerprint };
   } finally {
     releaseLock();
   }
@@ -381,6 +389,7 @@ export async function initializeGitMem(_project?: Project): Promise<{
     } else {
       await initializeLocalSearch(scars, undefined, latestUpdatedAt || undefined);
     }
+    indexFingerprint = loaded.fingerprint;
     clearReloadRetry();
 
     // Persist scars to disk for hook processes (no embeddings)
@@ -739,6 +748,30 @@ export async function refreshIndexAfterWrite(_project?: Project): Promise<CacheF
 }
 
 /**
+ * The periodic refresh: pick up what other processes wrote. A store that has
+ * not changed costs one fingerprint request (a few hundred bytes); one that has
+ * costs its changed rows. It used to be a flush, so every server downloaded the
+ * whole index every 15 minutes (GitHub issue 65).
+ *
+ * Compared with the index in memory, not with the disk cache, so it holds with
+ * GITMEM_VECTOR_DISK_CACHE off too. An unreadable fingerprint proves nothing
+ * and falls through to the reload.
+ */
+async function refreshIfChanged(): Promise<CacheFlushResult & { unchanged?: boolean }> {
+  const startTime = Date.now();
+  if (indexFingerprint && getConfig().resolvedSearchMode !== "remote") {
+    const now = await getLearningsFingerprint();
+    if (now.count >= 0 && now.count === indexFingerprint.count && now.latestUpdatedAt === indexFingerprint.latestUpdatedAt) {
+      const index = getLocalVectorSearch();
+      index.markCurrent();
+      const count = index.getScarCount();
+      return { success: true, unchanged: true, previous_scar_count: count, new_scar_count: count, elapsed_ms: Date.now() - startTime };
+    }
+  }
+  return reloadIndex({ bypassDiskCache: false });
+}
+
+/**
  * Reload the index from the store — or, if the store cannot be read, keep
  * what is there (GIT-118). A failed load used to reinitialise the index and
  * overwrite the hooks' scar cache with [] and report success, so one failed
@@ -783,6 +816,7 @@ async function reloadIndex(options: { bypassDiskCache: boolean }): Promise<Cache
 
     // Reinitialize the unified index
     await reinitializeLocalSearch(loaded.scars, undefined, loaded.latestUpdatedAt || undefined);
+    indexFingerprint = loaded.fingerprint;
 
     // Update disk cache for hook processes too
     persistScarsForHooks(loaded.scars);
@@ -936,7 +970,8 @@ export function startBackgroundInit(_project?: Project): void {
 /**
  * Start periodic cache refresh
  *
- * Refreshes the unified local cache every TTL period to keep it fresh.
+ * Asks the store every TTL period whether anything changed, and loads what did.
+ * The timer never keeps the process alive: a server whose client has gone exits.
  */
 export function startPeriodicRefresh(intervalMinutes: number): void {
   // Clear any existing interval
@@ -950,9 +985,9 @@ export function startPeriodicRefresh(intervalMinutes: number): void {
   backgroundRefreshInterval = setInterval(async () => {
     console.error("[startup] Periodic refresh triggered...");
     try {
-      const result = await flushCache();
+      const result = await refreshIfChanged();
       if (result.success) {
-        console.error(`[startup] Periodic refresh complete: ${result.new_scar_count} scars`);
+        console.error(`[startup] Periodic refresh complete: ${result.new_scar_count} scars${result.unchanged ? ", store unchanged" : ""}`);
       } else {
         console.warn(`[startup] Periodic refresh failed: ${result.error}`);
       }
@@ -960,6 +995,7 @@ export function startPeriodicRefresh(intervalMinutes: number): void {
       console.error("[startup] Periodic refresh error:", error);
     }
   }, intervalMs);
+  backgroundRefreshInterval.unref?.();
 }
 
 /**

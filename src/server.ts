@@ -476,6 +476,21 @@ export function createServer(): Server {
   return server;
 }
 
+/** Time for work under way to finish once the client has gone. */
+const CLIENT_GONE_GRACE_MS = 30_000;
+
+/**
+ * Do not outlive the client (GitHub issue 65). With stdin closed nothing should
+ * keep the process alive but work under way, such as a save, and Node exits when
+ * that is done. The timer is for work that never finishes; being unref'd, it
+ * does not hold up a normal exit.
+ */
+function exitWhenClientIsGone(): void {
+  process.stdin.once("close", () => {
+    setTimeout(() => process.exit(0), CLIENT_GONE_GRACE_MS).unref();
+  });
+}
+
 /**
  * Run the server with stdio transport
  *
@@ -493,6 +508,7 @@ export async function runServer(): Promise<void> {
   const server = createServer();
   const transport = new StdioServerTransport();
   await server.connect(transport);
+  exitWhenClientIsGone();
 
   const toolCount = getRegisteredTools().length;
   const storage = hasSupabase() ? "supabase" : "local";

@@ -314,6 +314,11 @@ export class LocalVectorSearch {
     };
   }
 
+  /** The store was asked and holds exactly what is loaded: the index is as fresh as a new load. */
+  markCurrent(): void {
+    if (this.loadedAt) this.loadedAt = new Date();
+  }
+
   /**
    * Get the latest updated_at timestamp from loaded scars
    */

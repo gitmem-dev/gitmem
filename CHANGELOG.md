@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A running Pro server no longer downloads the whole memory index every 15 minutes.** Every server did, whether or
+  not anything had changed, for as long as it ran, which could use gigabytes of Supabase egress a day with several
+  editors open. It now asks whether anything changed, which costs one small request, and fetches only the rows that did.
+  Learnings saved by another session still arrive within 15 minutes, and `gitmem-cache-flush` still downloads
+  everything. If you set `GITMEM_CACHE_TTL_MINUTES` or `GITMEM_STALE_CHECK` to work around this, you can remove it.
+  ([#65](https://github.com/gitmem-dev/gitmem/issues/65))
+- **A Pro server exits when its editor is gone.** The refresh timer kept it running, and polling Supabase, until someone
+  killed it. A save that is under way finishes first. ([#65](https://github.com/gitmem-dev/gitmem/issues/65))
+- **`GITMEM_CACHE_TTL_MINUTES` is limited to 1 to 10080 minutes (a week).** A value that was not a number, or above
+  35,791, made the refresh run continuously. The log now shows the value in use, and says so when it is not the one you
+  set. `GITMEM_STALE_CHECK=False` now works like `false`. Both settings are now documented.
+  ([#65](https://github.com/gitmem-dev/gitmem/issues/65))
 - **Pro works on new Supabase projects.** Projects created since 2026-05-30 no longer give the service role access to
   new tables, and `setup.sql` did not ask for it, so every read and save failed with `permission denied` (`42501`). The
   file now grants the service role what gitmem uses, and nothing to `anon` or `authenticated`. **This is only for new

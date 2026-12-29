@@ -68,6 +68,11 @@ jobs:
       - name: E2E — fresh install reads what init wrote; CLI and wizard
         run: npx vitest run --config vitest.e2e.config.ts tests/e2e/git-115-fresh-install.test.ts tests/e2e/cli-fresh-install.test.ts
 
+      # GitHub issue 65: a Pro server exits when its client is gone. Runs the
+      # built server against a local HTTP server; no Docker or credentials.
+      - name: E2E — a server does not outlive its client
+        run: npx vitest run --config vitest.e2e.config.ts tests/e2e/gh-65-orphaned-server.test.ts
+
       # GIT-133: setup.sql on a Supabase project that grants nothing by default.
       # Runs Postgres and PostgREST in Docker, which ubuntu runners have. The
       # venue is an older project that still grants, so it cannot catch this.

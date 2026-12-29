@@ -6,8 +6,8 @@
  *
  * Environment Variables:
  * - GITMEM_SEARCH_MODE: "local" | "remote" | "auto" (default: "auto")
- * - GITMEM_CACHE_TTL_MINUTES: Minutes before cache refresh (default: 15)
- * - GITMEM_STALE_CHECK: "true" | "false" - Check for stale data (default: "true")
+ * - GITMEM_CACHE_TTL_MINUTES: Minutes between checks for changes in the store, 1 to 10080 (default: 15)
+ * - GITMEM_STALE_CHECK: "false" turns those checks off (default: "true")
  * - SUPABASE_URL: Supabase project URL
  *
  *
@@ -88,6 +88,25 @@ function resolveSearchMode(mode: SearchMode, supabaseUrl: string): "local" | "re
   return "local";
 }
 
+const DEFAULT_CACHE_TTL_MINUTES = 15;
+/** A week. Node's timers overflow above 35,791 minutes and then fire continuously. */
+const MAX_CACHE_TTL_MINUTES = 7 * 24 * 60;
+
+/** GITMEM_CACHE_TTL_MINUTES as a number a timer can use. Says so when it is not the value given. */
+function readCacheTtlMinutes(): number {
+  const raw = (process.env.GITMEM_CACHE_TTL_MINUTES || "").trim();
+  if (!raw) return DEFAULT_CACHE_TTL_MINUTES;
+  const given = parseInt(raw, 10);
+  const minutes = Number.isNaN(given) ? DEFAULT_CACHE_TTL_MINUTES : Math.min(MAX_CACHE_TTL_MINUTES, Math.max(1, given));
+  if (String(minutes) !== raw) {
+    console.error(
+      `[config] GITMEM_CACHE_TTL_MINUTES="${raw}" is not a whole number from 1 to ${MAX_CACHE_TTL_MINUTES}; using ${minutes}. ` +
+      "To turn the periodic refresh off, set GITMEM_STALE_CHECK=false."
+    );
+  }
+  return minutes;
+}
+
 /**
  * Load configuration from environment
  */
@@ -96,8 +115,8 @@ export function loadConfig(): GitMemConfig {
   const tablePrefix = getTablePrefix();
   const supabaseUrl = process.env.SUPABASE_URL || "";
   const searchModeEnv = (process.env.GITMEM_SEARCH_MODE || "auto").toLowerCase() as SearchMode;
-  const cacheTtlMinutes = parseInt(process.env.GITMEM_CACHE_TTL_MINUTES || "15", 10);
-  const staleCheckEnabled = process.env.GITMEM_STALE_CHECK !== "false";
+  const cacheTtlMinutes = readCacheTtlMinutes();
+  const staleCheckEnabled = (process.env.GITMEM_STALE_CHECK || "").trim().toLowerCase() !== "false";
 
   // Validate search mode
   const searchMode: SearchMode = ["local", "remote", "auto"].includes(searchModeEnv)
@@ -114,7 +133,7 @@ export function loadConfig(): GitMemConfig {
     tablePrefix,
     searchMode,
     resolvedSearchMode: resolvedMode,
-    cacheTtlMinutes: Math.max(1, cacheTtlMinutes),
+    cacheTtlMinutes,
     staleCheckEnabled,
     supabaseUrl,
     isCloudSupabase: isCloud,

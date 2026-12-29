@@ -25,6 +25,7 @@ import {
   getSafeEnvironmentInfo,
 } from "../diagnostics/index.js";
 import { getCache, CacheService } from "../services/cache.js";
+import { isPermissionDenied, permissionAdvice } from "../services/store-permission.js";
 import { getTier, hasSupabase } from "../services/tier.js";
 import { getGitmemDir } from "../services/gitmem-dir.js";
 import { getOpenRouterUrl, getProConfig } from "../services/license.js";
@@ -160,9 +161,12 @@ export async function runQuickCheck(): Promise<{
           durationMs,
         };
       } else {
+        const denied = isPermissionDenied(await response.text());
         health.supabase = {
           status: "fail",
-          message: `Supabase returned ${response.status}: ${response.statusText}`,
+          message: denied
+            ? `Supabase denied permission: ${permissionAdvice(supabaseKey!)}`
+            : `Supabase returned ${response.status}: ${response.statusText}`,
           durationMs,
         };
       }

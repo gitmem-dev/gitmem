@@ -11,6 +11,7 @@ const probe = vi.hoisted(() => ({ impl: async (): Promise<unknown[]> => [] }));
 vi.mock("../../../src/services/supabase-client.js", () => ({
   isConfigured: () => true,
   directQuery: vi.fn(() => probe.impl()),
+  getStorePermissionAdvice: () => "run the setup SQL again",
 }));
 vi.mock("../../../src/services/tier.js", () => ({
   getTier: () => "pro",
@@ -31,6 +32,11 @@ describe("checkWritePath verdicts (GIT-102)", () => {
   it("a missing table: missing_tables", async () => {
     probe.impl = async () => { throw new Error("PGRST205 Could not find the table"); };
     expect(await checkWritePath()).toMatchObject({ ok: false, mode: "missing_tables", missing: ["gitmem_learnings", "gitmem_decisions"] });
+  });
+
+  it("tables without a grant: no_permission with what to do, not unreachable (GIT-133)", async () => {
+    probe.impl = async () => { throw new Error('Supabase REST error: 403 - {"code":"42501","message":"permission denied for table gitmem_learnings"}'); };
+    expect(await checkWritePath()).toEqual({ ok: false, mode: "no_permission", error: "run the setup SQL again" });
   });
 
   it("the store refuses the connection: unreachable, NOT ok (was: Write-path OK)", async () => {

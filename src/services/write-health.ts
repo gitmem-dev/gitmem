@@ -26,7 +26,8 @@
  */
 
 import { getTier, hasSupabase, getTablePrefix, getTableName } from "./tier.js";
-import { isConfigured, directQuery } from "./supabase-client.js";
+import { isConfigured, directQuery, getStorePermissionAdvice } from "./supabase-client.js";
+import { isPermissionDenied } from "./store-permission.js";
 
 /** Error messages that indicate a resolved table is absent on the backend. */
 const SCHEMA_MISS = /PGRST205|schema cache|does not exist|Could not find the table/i;
@@ -35,6 +36,7 @@ export type WritePathMode =
   | "local"                 // free tier, no Supabase creds — local writes are intentional
   | "free_with_credentials" // creds present but tier free — writes silently local (bug)
   | "missing_tables"        // pro/dev but resolved tables absent (bug)
+  | "no_permission"         // pro/dev, tables present but the key's role may not use them (GIT-133)
   | "supabase"              // healthy: pro/dev with tables present
   | "skipped"               // unexpected internal error — stayed silent, did not block startup
   | "timed_out"             // GIT-102: no answer within the budget — durability UNVERIFIED
@@ -44,7 +46,7 @@ export interface WritePathResult {
   ok: boolean;
   mode: WritePathMode;
   missing?: string[];
-  /** unreachable: the probe error, as the store reported it. */
+  /** unreachable: the probe error, as the store reported it. no_permission: what to do. */
   error?: string;
 }
 
@@ -85,6 +87,7 @@ function summarize(r: WritePathResult, timeoutMs: number): string {
     case "local": return "local files (free tier, no Supabase configured) — intended";
     case "free_with_credentials": return "Supabase is configured but the tier resolved to FREE — writes are going to local files, NOT Supabase";
     case "missing_tables": return `tables missing on the Supabase backend (${(r.missing || []).join(", ")}) — create_learning / create_decision will fail`;
+    case "no_permission": return `no permission on the Supabase tables, nothing can be read or saved: ${r.error}`;
     case "skipped": return "check skipped after an internal error — durability UNVERIFIED";
     case "timed_out": return `timed out after ${Math.round(timeoutMs / 1000)} s, durability UNVERIFIED`;
     case "unreachable": return `store unreachable (${r.error ?? "probe failed"}), durability UNVERIFIED`;
@@ -174,6 +177,7 @@ export async function checkWritePath(): Promise<WritePathResult> {
     const prefix = getTablePrefix();
     const prefixSource = process.env.GITMEM_TABLE_PREFIX ? "GITMEM_TABLE_PREFIX" : "default";
     const missing: string[] = [];
+    const denied: string[] = [];
     const probeErrors: string[] = [];
 
     for (const base of ["learnings", "decisions"]) {
@@ -182,11 +186,22 @@ export async function checkWritePath(): Promise<WritePathResult> {
         await directQuery(table, { select: "id", limit: 1 });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (SCHEMA_MISS.test(msg)) missing.push(table);
+        if (isPermissionDenied(msg)) denied.push(table);
+        else if (SCHEMA_MISS.test(msg)) missing.push(table);
         // GIT-102: a network/auth error used to be ignored here, so a store
         // that refused every connection was reported as "Write-path OK".
         else probeErrors.push(`${table}: ${msg}`);
       }
+    }
+
+    if (denied.length > 0) {
+      const error = getStorePermissionAdvice();
+      console.error(
+        "\n\u26a0\ufe0f  [gitmem] WRITE PATH: Supabase denies permission on these tables:\n" +
+        `      ${denied.join(", ")}\n` +
+        `   Nothing can be read or saved until this is fixed: ${error}.\n`
+      );
+      return { ok: false, mode: "no_permission", error };
     }
 
     if (missing.length > 0) {

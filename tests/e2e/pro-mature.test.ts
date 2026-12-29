@@ -58,8 +58,9 @@ describe.skipIf(!DOCKER_AVAILABLE)("Pro Tier - Mature System E2E", () => {
     });
     await pgClient.connect();
 
-    // Stub Supabase auth.role() — plain Postgres doesn't have the auth schema
+    // Stub Supabase auth.role() and the role setup.sql grants to — plain Postgres has neither
     await pgClient.query(`
+      CREATE ROLE service_role NOLOGIN;
       CREATE SCHEMA IF NOT EXISTS auth;
       CREATE OR REPLACE FUNCTION auth.role() RETURNS TEXT AS $$
         SELECT 'service_role'::TEXT;

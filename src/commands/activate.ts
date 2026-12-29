@@ -105,7 +105,8 @@ async function testSupabaseConnection(url: string, key: string): Promise<boolean
 
 /**
  * Check if gitmem tables exist in the user's Supabase
- * Returns list of missing tables (empty = all present)
+ * Returns the tables that are missing or that the key has no permission on
+ * (empty = all usable). Applying setup.sql creates and grants both.
  */
 async function checkSchemaExists(url: string, key: string): Promise<string[]> {
   const requiredTables = ["gitmem_learnings", "gitmem_sessions", "gitmem_decisions", "gitmem_scar_usage"];
@@ -470,7 +471,7 @@ export async function main(args: string[]): Promise<void> {
             }
           } else {
             // No access token AND no DATABASE_URL
-            console.log("  ⚠ Missing tables: " + missingTables.join(", "));
+            console.log("  ⚠ Tables missing, or not accessible with this key: " + missingTables.join(", "));
             console.log("");
             console.log("  To apply automatically, provide one of:");
             console.log("    - DATABASE_URL (from Supabase Dashboard → Connect)");

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pro works on new Supabase projects.** Projects created since 2026-05-30 no longer give the service role access to
+  new tables, and `setup.sql` did not ask for it, so every read and save failed with `permission denied` (`42501`). The
+  file now grants the service role what gitmem uses, and nothing to `anon` or `authenticated`. **This is only for new
+  installs. If gitmem works for you today, there is nothing to do.** If you set up a new project and got
+  `permission denied`, run the SQL from `npx gitmem-mcp setup` again: it is safe to repeat. (GIT-133)
+- **A `permission denied` from Supabase now says how to fix it.** `health`, `check` and the server log tell apart tables
+  without permissions and a key that is not the service role key. `health` used to call both "store unreachable".
+  (GIT-133)
+
 ## [1.12.1] - 2026-12-28
 
 A patch release: install it and run `npx gitmem-mcp init` again in each repo, which updates the instructions and hook

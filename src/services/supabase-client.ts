@@ -58,6 +58,7 @@ export function escapePostgRESTValue(value: string): string {
 
 // Configuration from environment, with config.json fallback for Pro tier
 import { getProConfig } from "./license.js";
+import { isPermissionDenied, permissionAdvice } from "./store-permission.js";
 
 const _proConfig = getProConfig();
 const SUPABASE_URL = _proConfig.supabaseUrl;
@@ -71,6 +72,25 @@ const SUPABASE_REST_URL = SUPABASE_URL ? `${SUPABASE_URL}/rest/v1` : "";
  */
 export function isConfigured(): boolean {
   return !!(SUPABASE_URL && SUPABASE_KEY);
+}
+
+let permissionAdviceLogged = false;
+
+/** What to do about a "permission denied" from the configured store (GIT-133). */
+export function getStorePermissionAdvice(): string {
+  return permissionAdvice(SUPABASE_KEY);
+}
+
+/**
+ * The error for a refused store request. The first "permission denied" also
+ * logs what to do about it: every later request fails for the same reason.
+ */
+function storeError(kind: string, status: number, body: string): Error {
+  if (isPermissionDenied(body) && !permissionAdviceLogged) {
+    permissionAdviceLogged = true;
+    console.error(`[gitmem] Permission denied by Supabase: ${getStorePermissionAdvice()}.`);
+  }
+  return new Error(`Supabase ${kind} error: ${status} - ${body.slice(0, 200)}`);
 }
 
 /**
@@ -128,7 +148,7 @@ export async function listRecords<T = unknown>(
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`Supabase REST error: ${response.status} - ${text.slice(0, 200)}`);
+    throw storeError("REST", response.status, text);
   }
 
   const rows = (await response.json()) as T[];
@@ -220,7 +240,7 @@ export async function directQuery<T = unknown>(
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`Supabase REST error: ${response.status} - ${text.slice(0, 200)}`);
+    throw storeError("REST", response.status, text);
   }
 
   return response.json() as Promise<T[]>;
@@ -281,7 +301,7 @@ export async function directQueryAll<T = unknown>(
 
     if (!response.ok) {
       const text = await response.text();
-      throw new Error(`Supabase REST error: ${response.status} - ${text.slice(0, 200)}`);
+      throw storeError("REST", response.status, text);
     }
 
     const rows = await response.json() as T[];
@@ -384,7 +404,7 @@ export async function directUpsert<T = unknown>(
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`Supabase upsert error: ${response.status} - ${text.slice(0, 200)}`);
+    throw storeError("upsert", response.status, text);
   }
 
   const result = await response.json() as T[];
@@ -460,7 +480,7 @@ export async function directPatch<T = unknown>(
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`Supabase patch error: ${response.status} - ${text.slice(0, 200)}`);
+    throw storeError("patch", response.status, text);
   }
 
   const rows = ((await response.json()) as T[]) || [];
@@ -702,7 +722,7 @@ async function callScarSearchRpc<T>(embedding: number[], matchCount: number): Pr
     }
 
     const text = await response.text();
-    lastError = `Supabase RPC error: ${response.status} - ${text.slice(0, 200)}`;
+    lastError = storeError("RPC", response.status, text).message;
     // PGRST202: no such function (with these parameters) — try the next name.
     // Anything else is a real failure of a function that exists.
     if (!(response.status === 404 && text.includes("PGRST202"))) break;

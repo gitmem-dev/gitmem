@@ -481,6 +481,28 @@ DO $$ BEGIN
 END $$;
 
 -- ============================================================================
+-- Grants for the service role (used by the MCP server)
+-- Supabase projects created since 2026-05-30 no longer give the API roles
+-- access to new tables, so it has to be granted here. RLS above does not grant
+-- anything. On older projects these statements change nothing.
+-- Nothing is granted to anon or authenticated: gitmem never uses them.
+-- Add every new table, view and RPC to this list.
+-- ============================================================================
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  gitmem_learnings, gitmem_sessions, gitmem_decisions, gitmem_scar_usage,
+  gitmem_threads, knowledge_triples, gitmem_query_metrics, scar_enforcement_variants
+  TO service_role;
+GRANT SELECT ON TABLE
+  gitmem_learnings_lite, gitmem_sessions_lite, gitmem_decisions_lite, gitmem_threads_lite
+  TO service_role;
+GRANT EXECUTE ON FUNCTION
+  gitmem_semantic_search(vector, INT, FLOAT),
+  gitmem_scar_search(vector, INT, FLOAT),
+  refresh_scar_behavioral_scores()
+  TO service_role;
+
+-- ============================================================================
 -- Auto-update timestamps
 -- ============================================================================
 CREATE OR REPLACE FUNCTION gitmem_update_timestamp()
@@ -663,3 +685,16 @@ BEGIN
   END IF;
 END;
 $$;
+
+-- Grants, as for the tables above. Existing grants, such as the one that lets
+-- the license check call these functions with the anon key, are not changed.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  gitmem_licenses, gitmem_license_activations
+  TO service_role;
+GRANT EXECUTE ON FUNCTION
+  gitmem_validate_license(TEXT, TEXT),
+  gitmem_deactivate_device(TEXT, TEXT)
+  TO service_role;
+
+-- Let the Data API see the new tables and grants now
+NOTIFY pgrst, 'reload schema';

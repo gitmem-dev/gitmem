@@ -55,3 +55,23 @@ describe("schema/setup.sql re-apply safety (GIT-84)", () => {
     expect(update).toContain(`and l.decay_multiplier is distinct from ${expr}`);
   });
 });
+
+describe("schema/setup.sql grants (GIT-133)", () => {
+  const granted = [...SQL.matchAll(/GRANT\s+([\w\s,]+?)\s+ON\s+(TABLE|FUNCTION)\s+([\s\S]*?)\s+TO\s+(\w+)\s*;/gi)];
+  const namesGranted = (kind: string) =>
+    granted.filter((g) => g[2].toUpperCase() === kind).flatMap((g) => [...g[3].replace(/\([^)]*\)/g, "").matchAll(/\w+/g)].map((m) => m[0]));
+
+  it("grants the service role every table, view and callable function it creates", () => {
+    const relations = [...SQL.matchAll(/CREATE\s+(?:TABLE IF NOT EXISTS|OR REPLACE VIEW)\s+(\w+)/gi)].map((m) => m[1]);
+    const functions = [...SQL.matchAll(/CREATE OR REPLACE FUNCTION\s+(\w+)\([\s\S]*?RETURNS\s+(\w+)/gi)]
+      .filter((m) => m[2].toUpperCase() !== "TRIGGER").map((m) => m[1]);
+    expect(relations.length).toBe(14);
+    expect(functions.length).toBe(5);
+    expect(namesGranted("TABLE").sort()).toEqual(relations.sort());
+    expect(namesGranted("FUNCTION").sort()).toEqual(functions.sort());
+  });
+
+  it("grants nothing to anon or authenticated", () => {
+    expect([...SQL.matchAll(/GRANT[\s\S]*?\bTO\s+([\w\s,]+);/gi)].map((m) => m[1].trim()).filter((r) => r !== "service_role")).toEqual([]);
+  });
+});

@@ -68,6 +68,11 @@ jobs:
       - name: E2E — fresh install reads what init wrote; CLI and wizard
         run: npx vitest run --config vitest.e2e.config.ts tests/e2e/git-115-fresh-install.test.ts tests/e2e/cli-fresh-install.test.ts
 
+      # GitHub issue 65: a Pro server exits when its client is gone. Runs the
+      # built server against a local HTTP server; no Docker or credentials.
+      - name: E2E — a server does not outlive its client
+        run: npx vitest run --config vitest.e2e.config.ts tests/e2e/gh-65-orphaned-server.test.ts
+
       - name: Dependency audit (no unused deps)
         run: npx depcheck --ignores="@types/*" --json | node -e "const d=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const unused=d.dependencies||[]; if(unused.length){console.error('Unused dependencies:',unused);process.exit(1)}"
 

@@ -204,6 +204,7 @@ async function startServer({ home, gitmemDir, ollamaUrl, netlog, stderrSink, ext
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !STRIP.test(k)));
   Object.assign(env, {
     HOME: home,
+    USERPROFILE: home, // what Node reads on Windows
     GITMEM_DIR: gitmemDir,
     GITMEM_TIER: "pro",
     SUPABASE_URL,
@@ -305,11 +306,11 @@ async function flow() {
   ];
   writeFileSync(join(gitmemDir, "threads.json"), JSON.stringify(localThreads, null, 2));
 
-  // A Claude Code transcript where session_close looks for one (~/.claude/projects/<cwd with / -> ->).
+  // A Claude Code transcript where session_close looks for one (~/.claude/projects/<cwd, every other character than a-z, A-Z, 0-9 as ->).
   // Every real CLI/desktop close finds one, so the driver must too.
   const claudeSessionId = randomUUID();
   for (const cwd of new Set([home, realpathSync(home)])) {
-    const dir = join(home, ".claude", "projects", cwd.replace(/\//g, "-"));
+    const dir = join(home, ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${claudeSessionId}.jsonl`), JSON.stringify({ type: "user", session_id: claudeSessionId, message: { role: "user", content: "hi" } }) + "\n");
   }

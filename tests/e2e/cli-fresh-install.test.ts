@@ -105,7 +105,7 @@ describe("Fresh Install: Free Tier CLI", () => {
     const { stdout, exitCode } = await runGitmem(["init", "--yes", "--starters"], { cwd: TEST_DIR });
 
     expect(exitCode).toBe(0);
-    expect(stdout).toContain("Created ~/.gitmem");
+    expect(stdout).toMatch(/Created ~[\\/]\.gitmem/);
 
     // GIT-115: the store is where the server reads it, not <cwd>/.gitmem
     const gitmemDir = join(SANDBOX_HOME, ".gitmem");
@@ -571,7 +571,7 @@ describe("Fresh Install: Hook Script Output", () => {
         {
           cwd: cleanDir,
           env: {
-            PATH: "/usr/bin:/bin",
+            PATH: process.platform === "win32" ? process.env.PATH! : "/usr/bin:/bin",
             HOME: cleanDir, USERPROFILE: cleanDir,
             GITMEM_LEGACY_STATE_PARENT: join(TEST_DIR, "legacy-tmp"),
           },

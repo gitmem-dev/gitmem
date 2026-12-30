@@ -68,6 +68,12 @@ Windows. These come from reading the code and from tests that imitate Windows, n
 
 - **The hooks work in Git Bash.** They took every running session for a dead one, so the check before a push and the
   close reminder never appeared. `GITMEM_DIR` and `GITMEM_HOME` may now hold a path like `C:\Users\me`. (GIT-136)
+- **The prompt hook finds gitmem when it runs through `npx`.** Windows keeps npx's cache in another folder, so relevant
+  scars were never added to a prompt. (GIT-136)
+- **The session start hook finds gitmem set up for your user account**, not only for the repo, when `jq` is not installed.
+  (GIT-136)
+- **The hooks read `jq`'s output correctly.** With `jq` installed, they misread every value, and the credential guard let
+  everything through. (GIT-136)
 - **Search results are cached.** The cache used file names Windows does not allow, so nothing was ever kept. The cache
   is now in your user folder instead of `C:\tmp`. (GIT-136)
 - **A file that is open elsewhere for a moment no longer loses a confirmation.** gitmem tries again for about half a

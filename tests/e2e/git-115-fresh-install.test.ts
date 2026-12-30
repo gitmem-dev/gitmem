@@ -88,7 +88,7 @@ describe("GIT-115: fresh install, clean HOME", () => {
     expect(existsSync(join(home, ".gitmem", "threads.json"))).toBe(true);
     // GIT-137: no blank payload form — session_close takes its answers as parameters.
     expect(readdirSync(join(home, ".gitmem")).filter((f) => f.includes("payload"))).toEqual([]);
-    expect(initOut).toContain("~/.gitmem");
+    expect(initOut).toMatch(/~[\\/]\.gitmem/);
   });
 
   it("the repo keeps only config.json (with the project) and the hooks", () => {

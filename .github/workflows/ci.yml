@@ -134,10 +134,20 @@ jobs:
           tests/e2e/git-139-stranded-store.test.ts
           tests/e2e/od-684-less-noise.test.ts
 
+      # Git for Windows brings no jq, so most users have none; this machine does.
       - name: Hook tests in Git Bash
         if: ${{ !cancelled() }}
         shell: bash
+        timeout-minutes: 10
         run: bash hooks/tests/test-hooks.sh
+
+      - name: Hook tests in Git Bash without jq
+        if: ${{ !cancelled() }}
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          while J=$(command -v jq); do mv "$(cygpath -u "$J")"* "$RUNNER_TEMP/"; hash -r; done
+          bash hooks/tests/test-hooks.sh
 
   # GIT-83 / GIT-112: the hook suite on a runner WITHOUT jq (or ps). The hooks
   # fall back to node and bash builtins there; on 1.10.0 that fallback left

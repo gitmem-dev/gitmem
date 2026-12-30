@@ -1,17 +1,18 @@
 ---
 title: "reopen_record"
-description: "Bring back a learning or decision retired with retire_record, supersedes or archive_learning."
+description: "Bring back a learning or decision retired with retire_record, supersedes or archive_learning, or everything one retire_record call retired."
 ---
 
 # reopen_record
 
 **Tier:** Free
 
-Bring back a learning or decision retired with retire_record, supersedes or archive_learning.
+Bring back a learning or decision retired with retire_record, supersedes or archive_learning, or everything one retire_record call retired.
 
 ## Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `id` | string | Yes | ID of the retired record: the UUID or its short ID |
+| `id` | string | No | ID of the retired record: the UUID or its short ID |
+| `batch` | string | No | Instead of id: the batch ID that retire_record printed. Brings back everything it retired. |
 

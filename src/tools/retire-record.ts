@@ -17,6 +17,8 @@ import {
   replaceRecord,
   resolveRecord,
   reopenRecord as reopen,
+  reopenBatch,
+  retireBatch,
   shortId,
   LifecycleError,
   type StoredRecord,
@@ -27,6 +29,10 @@ import type { RetireRecordParams, ReopenRecordParams } from "../schemas/retire-r
 export interface RecordChangeResult extends WriteResult {
   id: string;
   kind?: StoredRecord["kind"];
+  /** Set when several records were changed at once. */
+  ids?: string[];
+  /** Pass to reopen_record to undo the whole call. */
+  batch?: string;
   error?: string;
   display: string;
   performance_ms: number;
@@ -46,28 +52,32 @@ export async function refreshCaches(records: StoredRecord[]): Promise<string> {
     : `\nThe change is saved, but the recall index was NOT refreshed (${refreshed.error}). It is retried in the background.`;
 }
 
-async function change(
-  id: string,
-  verb: string,
-  apply: (record: StoredRecord) => Promise<string>
-): Promise<RecordChangeResult> {
+interface Outcome {
+  records: StoredRecord[];
+  text: string;
+  batch?: string;
+}
+
+/** `asked` is what the caller named, for when it cannot be resolved. */
+async function change(asked: string, verb: string, apply: () => Promise<Outcome>): Promise<RecordChangeResult> {
   const timer = new Timer();
   try {
-    const record = await findRecord(id);
-    const outcome = await apply(record);
-    const note = await refreshCaches([record]);
+    const { records, text, batch } = await apply();
+    const note = await refreshCaches(records);
     return {
       ...writeResult(hasSupabase()),
-      id: record.id,
-      kind: record.kind,
-      display: wrapDisplay(outcome + note),
+      id: records[0].id,
+      ...(records.length === 1 && { kind: records[0].kind }),
+      ...(batch && { batch }),
+      ...((batch || records.length > 1) && { ids: records.map((r) => r.id) }),
+      display: wrapDisplay(text + note),
       performance_ms: timer.stop(),
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
       ...notStored(),
-      id,
+      id: asked,
       error: message,
       display: wrapDisplay(
         error instanceof LifecycleError ? `Not ${verb}: ${message} (nothing stored)` : `Failed: the record was not ${verb}. ${message}`
@@ -80,21 +90,46 @@ async function change(
 const label = (r: StoredRecord) => `${r.kind} ${shortId(r.id)} "${r.title}"`;
 
 export async function retireRecord(params: RetireRecordParams): Promise<RecordChangeResult> {
-  return change(params.id, "retired", async (record) => {
+  return change(params.id ?? params.ids?.join(", ") ?? "", "retired", async () => {
+    const evidence = params.evidence?.trim() ?? "";
+    if (params.ids) {
+      const found = new Map<string, StoredRecord>();
+      for (const id of params.ids) {
+        const record = await findRecord(id);
+        found.set(record.id, record);
+      }
+      const records = [...found.values()];
+      const next = params.replaced_by ? await findRecord(params.replaced_by) : undefined;
+      const batch = await retireBatch(records, next ? { next } : { evidence });
+      const why = next ? `Replaced by ${label(next)}` : `Evidence: ${evidence}`;
+      return {
+        records, batch,
+        text: [
+          `Retired ${records.length} records`, ...records.map((r) => `- ${label(r)}`), why,
+          `Search still finds them. Undo all: reopen_record(batch: "${batch}")`,
+        ].join("\n"),
+      };
+    }
+    const record = await findRecord(params.id!);
     const undo = `Search still finds it. Undo: reopen_record(id: "${shortId(record.id)}")`;
     if (params.replaced_by) {
       const next = await findRecord(params.replaced_by);
       await replaceRecord(record, next);
-      return `Retired ${label(record)}\nReplaced by ${label(next)}\n${undo}`;
+      return { records: [record], text: `Retired ${label(record)}\nReplaced by ${label(next)}\n${undo}` };
     }
-    await resolveRecord(record, params.evidence ?? "");
-    return `Retired ${label(record)}\nEvidence: ${params.evidence!.trim()}\n${undo}`;
+    await resolveRecord(record, evidence);
+    return { records: [record], text: `Retired ${label(record)}\nEvidence: ${evidence}\n${undo}` };
   });
 }
 
 export async function reopenRecord(params: ReopenRecordParams): Promise<RecordChangeResult> {
-  return change(params.id, "reopened", async (record) => {
+  return change(params.id ?? params.batch ?? "", "reopened", async () => {
+    if (params.batch) {
+      const records = await reopenBatch(params.batch);
+      return { records, text: [`Reopened ${records.length} records`, ...records.map((r) => `- ${label(r)}`)].join("\n") };
+    }
+    const record = await findRecord(params.id!);
     await reopen(record);
-    return `Reopened ${label(record)}`;
+    return { records: [record], text: `Reopened ${label(record)}` };
   });
 }

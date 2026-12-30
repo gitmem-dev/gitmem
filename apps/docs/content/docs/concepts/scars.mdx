@@ -64,3 +64,35 @@ When scars are surfaced via `recall`, the agent must **confirm** each one before
 - **REFUTED** — "I'm deliberately overriding this scar" (acknowledging risk)
 
 This ensures scars are actively considered, not just passively displayed.
+
+## Keeping Memory Tidy
+
+Scars and decisions go out of date, and the same lesson gets written down twice. [`compaction_suggestions`](/docs/tools/compaction-suggestions) looks for both. It changes nothing.
+
+| Suggestion | Where it comes from | Tier |
+|------------|---------------------|------|
+| Records that say nearly the same | Their text, and on Pro also their embeddings | Free |
+| Another record holds instead | What agents wrote when they confirmed a scar as `N_A` or `REFUTED` | Pro |
+| Fixed, or no longer true | The same | Pro |
+| Belongs to another project | The same | Pro |
+
+Each suggestion shows the records, how often agents applied them, the agents' own words, and the call that would act on it. For learnings it proposes which one to keep. For decisions it does not: a later decision can be narrower than the one it touches, so that is yours to say.
+
+Older versions did not store the agents' reasons, so those suggestions appear only after some sessions.
+
+```
+retire_record(ids: ["1a2b3c4d", "5e6f7a8b"], replaced_by: "9c0d1e2f")
+reopen_record(batch: "7b3f21aa")   // undoes that whole call
+```
+
+### Replaced or Amended
+
+When a new decision replaces an old one, name the old one in `supersedes` as you create it. When it changes only a part, use `amends`: the old decision stays in force, and `session_start`, `search` and `list_decisions` show the change beside it.
+
+```
+create_decision(
+  title: "Yearly billing starts in March",
+  ...,
+  amends: [{ id: "3b976138", what_changed: "Starts in March, not January" }]
+)
+```

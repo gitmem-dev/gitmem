@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Run `npx gitmem-mcp init` again in each repo to get the new hook scripts. Nothing to change on the database, on any
+version since 1.8.0.
+
+### Added
+
+- **Move records from one project to another** with `npx gitmem-mcp migrate-project --from default --to my-api`. It moves
+  learnings, decisions, sessions, threads and the links between them, on free and Pro. `--dry-run` shows what would move,
+  `--match <text>` moves only part of it, and `--undo <file>` takes a move back. The counts it prints are read back from
+  the store. (GIT-140)
+- **Name the project once with `GITMEM_PROJECT`.** Sub-agents and containers inherit it. The docs used to name
+  `GITMEM_DEFAULT_PROJECT`, which never had any effect. (GIT-144)
+- **`compaction_suggestions` lists what could be retired, and changes nothing.** It finds records that say nearly the same
+  thing and, on Pro, scars that agents said are fixed, corrected by another record or from another project, in the
+  agents' own words. Each suggestion comes with the call that would act on it. (GIT-147)
+- **`retire_record` takes several `ids` at once**, for one reason. All are retired, or none, and
+  `reopen_record(batch: …)` brings them back together. (GIT-147)
+- **`create_decision` takes `amends`**, for a decision that changes an older one only in part. The old one stays, and
+  `session_start`, `search` and `list_decisions` show the change beside it. (GIT-147)
+- **`log` has `offset`** and says when there is more. Each entry now shows its ID. (GIT-147)
+- **Read credentials from files.** Add `_FILE` to `GITMEM_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+  `OPENROUTER_API_KEY` or `OPENAI_API_KEY` and give a file's path, for example a Docker secret. `activate` never copies such
+  a value into its own config. If the file cannot be used, gitmem says so and does not quietly use another key. (GIT-141)
+- **`health` shows the embedding provider**, or why embeddings are off. (GIT-141)
+
+### Changed
+
+- **`OPENAI_BASE_URL` now applies to gitmem.** If you use `OPENAI_API_KEY` for embeddings and already set this variable for
+  another tool, gitmem's OpenAI requests go there too. An unusable value turns embeddings off; gitmem never falls back to
+  OpenAI's public address or another provider. (GIT-141)
+- **`init` names a new repo after its folder**, so its records do not mix with other repos' in `default`. It says so, and
+  `--project <name>` picks another name. Nothing changes if you already have records in `default`, or on Pro. (GIT-144)
+- **`session_start` says when nothing names a project**, in one line with the fix. (GIT-144)
+- **What an agent says when it dismisses a scar is kept** with the usage record on Pro. Before, only `N_A` or `REFUTED`
+  was. (GIT-147)
+- **Critical scars no longer fade.** On Pro with local search, a scar that is often dismissed ranks lower over time. That
+  now leaves out critical ones. (GIT-147)
+
+### Fixed
+
+- **Tools called before `session_start` save to the project you configured.** They used `default`, whatever your config
+  said. The session start hook now also finds the repo's config from a subfolder. (GIT-144)
+- **Resolving a thread records the link in the thread's project**, not in `default`. (GIT-144)
+- **On the free tier, two servers saving a learning, decision or session at the same moment no longer lose one of
+  them.** (GIT-140)
+- **On the free tier, `log` listed decisions from every project.** (GIT-147)
+- **`gitmem check` finds the OpenRouter key that `activate` saved.** It looked only at environment variables and reported no
+  embedding provider. It now follows `GITMEM_EMBEDDING_PROVIDER` too, as the server does. (GIT-141)
+- **Documented the Ollama and embedding settings**, with a warning not to mix embedding sizes in one store. (GIT-141)
+- **`session_close` finds the Claude Code transcript** when the folder path has a dot or an underscore in it, and on
+  Windows. (GIT-136)
+
+Windows. These come from reading the code and from tests that imitate Windows, not from a Windows machine.
+
+- **The hooks work in Git Bash.** They took every running session for a dead one, so the check before a push and the
+  close reminder never appeared. `GITMEM_DIR` and `GITMEM_HOME` may now hold a path like `C:\Users\me`. (GIT-136)
+- **Search results are cached.** The cache used file names Windows does not allow, so nothing was ever kept. The cache
+  is now in your user folder instead of `C:\tmp`. (GIT-136)
+- **A file that is open elsewhere for a moment no longer loses a confirmation.** gitmem tries again for about half a
+  second when a hook or a virus scanner is reading its files. (GIT-136)
+- **`index_docs` splits files with Windows line endings at their headings.** Re-index with `force` for files that have
+  not changed. (GIT-136)
+- **User names in paths on drives other than C: are removed** from diagnostics and feedback. (GIT-136)
+
+### Security
+
+- **Container scans no longer flag zod.** gitmem now uses zod 4.6.6 or later, the first version with the fix for
+  GHSA-mrhx-c7xc-m3w5 (CVE-2023-54404). You can drop the ignore entry from your scanner. Nothing changes in how tools
+  read their input; messages about wrong input are worded a little differently. (GIT-146)
+- **`uuid` is no longer a dependency.** Scans flagged it as well, for GHSA-w5hq-g745-h8pq. gitmem never used the affected
+  part, and now makes its IDs with Node itself. (GIT-146)
+
 ## [1.14.0] - 2026-12-30
 
 Less noise, mostly for new users. Update the package and restart your editor. Nothing to change on the database, on any

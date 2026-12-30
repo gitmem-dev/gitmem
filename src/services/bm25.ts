@@ -59,7 +59,7 @@ export function tokenize(text: string): string[] {
 // --- Topic check ---
 
 /** Words that say nothing about what a plan is about. */
-const COMMON_WORDS = new Set(
+export const COMMON_WORDS = new Set(
   (
     "a about above after again all also am an and any are as at be because been before being below between both but by " +
     "can could did do does doing down during each else even every few find for from further get give had has have having " +

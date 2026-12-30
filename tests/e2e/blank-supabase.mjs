@@ -212,7 +212,7 @@ async function startServer({ home, gitmemDir, ollamaUrl, netlog, stderrSink, ext
     OLLAMA_URL: ollamaUrl,
     GITMEM_OLLAMA_MODEL: "fake",
     GITMEM_EMBEDDING_DIM: String(DIM),
-    GITMEM_DEFAULT_PROJECT: PROJECT,
+    GITMEM_PROJECT: PROJECT,
     GITMEM_NETLOG: netlog,
     NODE_OPTIONS: `--import=${pathToFileURL(NETLOG_PRELOAD).href}`,
     NO_COLOR: "1",

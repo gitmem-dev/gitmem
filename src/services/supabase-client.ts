@@ -197,13 +197,14 @@ export async function directQuery<T = unknown>(
     filters?: Record<string, string>;
     order?: string;
     limit?: number;
+    offset?: number;
   } = {}
 ): Promise<T[]> {
   if (!isConfigured()) {
     throw new Error("Supabase not configured");
   }
 
-  const { select = "*", filters = {}, order, limit } = options;
+  const { select = "*", filters = {}, order, limit, offset } = options;
 
   // Build query URL
   const url = new URL(`${SUPABASE_REST_URL}/${table}`);
@@ -225,6 +226,9 @@ export async function directQuery<T = unknown>(
   // Add limit
   if (limit) {
     url.searchParams.set("limit", String(limit));
+  }
+  if (offset) {
+    url.searchParams.set("offset", String(offset));
   }
 
   const response = await fetch(url.toString(), {

@@ -24,6 +24,7 @@ vi.mock("../../../src/services/store-columns.js", () => ({ supportedColumns: asy
 vi.mock("../../../src/services/supabase-client.js", () => {
   const matches = (row: Row, filters: Record<string, string>) =>
     Object.entries(filters).every(([key, value]) => {
+      if (value.startsWith("cs.{")) return ((row[key] as string[]) ?? []).includes(value.slice(4, -1));
       if (value.startsWith("in.(")) return value.slice(4, -1).split(",").includes(String(row[key]));
       return String(row[key]) === value.replace(/^eq\./, "");
     });
@@ -50,8 +51,11 @@ import {
   describeRetirement,
   findRecord,
   getRetirements,
+  getAmendments,
+  reopenBatch,
   replaceRecord,
   reopenRecord,
+  retireBatch,
   resolveRecord,
   retireReplaced,
 } from "../../../src/services/record-lifecycle.js";
@@ -93,6 +97,46 @@ describe("retiring when the store refuses the second write", () => {
   });
 });
 
+describe("retiring several at once", () => {
+  const records = async (...ns: number[]) => Promise.all(ns.map((n) => findRecord(id(n))));
+  const activeLinks = () => links().filter((l) => l.source_type === "lifecycle");
+
+  it("changes nothing when one of them cannot be retired", async () => {
+    await resolveRecord(await findRecord(id(2)), "earlier");
+    await expect(retireBatch(await records(1, 2), { evidence: "fixed" })).rejects.toThrow(/already/);
+    expect(activeLinks()).toHaveLength(1);
+    expect(store.tables.gitmem_learnings[0].is_active).toBe(true);
+  });
+
+  it("brings back the ones already done when the store fails part way", async () => {
+    // Decisions need no second write, so the first succeeds and the scar fails.
+    store.failPatchOf = "gitmem_learnings";
+    await expect(retireBatch(await records(4, 1), { evidence: "fixed" })).rejects.toThrow("patch refused");
+    expect((await getRetirements([id(4), id(1)])).size).toBe(0);
+  });
+
+  it("undoes only its own batch, and leaves out what was already reopened", async () => {
+    const first = await retireBatch(await records(1, 2), { evidence: "fixed" });
+    const second = await retireBatch(await records(3), { evidence: "fixed" });
+    await reopenRecord(await findRecord(id(1)));
+    expect((await reopenBatch(first)).map((r) => r.id)).toEqual([id(2)]);
+    expect([...(await getRetirements([1, 2, 3].map(id))).keys()]).toEqual([id(3)]);
+    await expect(reopenBatch(first)).rejects.toThrow(/Nothing is retired/);
+    await expect(reopenBatch("x},is_active.eq.(1")).rejects.toThrow(/not a batch ID/);
+    expect(await reopenBatch(second.toUpperCase())).toHaveLength(1);
+  });
+});
+
+describe("amendments", () => {
+  it("ignores a link it cannot read, and reads text over several lines", async () => {
+    const row = (n: number, subject: string) => ({
+      id: `${n}`, subject, predicate: "influenced_by", object: id(4), source_type: "amendment", event_time: `2026-01-0${n}`,
+    });
+    store.tables.knowledge_triples = [row(1, "something else"), row(2, `Amended by ${id(1)}: one\ntwo`)];
+    expect(await getAmendments([id(4)])).toEqual(new Map([[id(4), [{ by: id(1), what_changed: "one\ntwo", at: "2026-01-02" }]]]));
+  });
+});
+
 describe("links left behind", () => {
   it("a scar reactivated by other means can be retired again, with one link in force", async () => {
     await resolveRecord(await findRecord(id(1)), "first");
@@ -126,6 +170,10 @@ describe("parameters", () => {
     [{ id: "a", evidence: "x", replaced_by: "b" }, false],
     [{ id: "a", evidence: "x" }, true],
     [{ id: "a", replaced_by: "b" }, true],
+    [{ ids: ["a", "b"], replaced_by: "c" }, true],
+    [{ id: "a", ids: ["b"], replaced_by: "c" }, false],
+    [{ ids: [], evidence: "x" }, false],
+    [{ evidence: "x" }, false],
   ])("retire_record %j is accepted: %s", (params, ok) => {
     expect(RetireRecordParamsSchema.safeParse(params).success).toBe(ok);
   });

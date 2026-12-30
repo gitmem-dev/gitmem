@@ -52,7 +52,7 @@ async function startServer(store: LocalSupabase, key = store.serviceKey): Promis
     OLLAMA_URL: store.embeddingsUrl,
     GITMEM_OLLAMA_MODEL: "fake",
     GITMEM_EMBEDDING_DIM: "1536",
-    GITMEM_DEFAULT_PROJECT: "grants",
+    GITMEM_PROJECT: "grants",
   });
   return client;
 }

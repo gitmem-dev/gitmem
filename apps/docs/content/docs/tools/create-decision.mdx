@@ -23,4 +23,12 @@ Log architectural/operational decision to institutional memory
 | `session_id` | string | No | Current session ID |
 | `project` | string | No | Project namespace (e.g., 'my-project'). Scopes sessions and searches. |
 | `supersedes` | string[] | No | IDs of the scars, wins or decisions this one replaces, in the same project. They are retired as this is saved: recall and session_start stop showing them. |
+| `amends` | object[] | No | Decisions this one changes only in part. They stay in force, and the change is shown beside them wherever they appear. Use supersedes when the old decision no longer holds at all. |
+
+### amends items
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `id` | string | Yes | ID of the decision that is changed |
+| `what_changed` | string | Yes | The part that changed, in one sentence |
 

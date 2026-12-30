@@ -8,14 +8,14 @@
 
 import { Timer } from "../services/metrics.js";
 import { dimText, productLine, truncate, wrapDisplay } from "../services/display-protocol.js";
-import { describeRetirement, getReplacedIds, shortId, type Retirement } from "../services/record-lifecycle.js";
-import { getDecision, listDecisions as query, type Decision } from "../services/decision-store.js";
+import { describeRetirement, getReplacedIds, shortId } from "../services/record-lifecycle.js";
+import { getDecision, listDecisions as query, type Decision, type History } from "../services/decision-store.js";
 import type { ListDecisionsParams } from "../schemas/list-decisions.js";
 import { resolveProject } from "../services/project.js";
 
 export interface ListDecisionsResult {
   success: boolean;
-  decisions: Array<Decision & { retirement?: Retirement }>;
+  decisions: Array<Decision & History>;
   /** Matches before paging. */
   total: number;
   /** Matches left out because they are retired. */
@@ -27,12 +27,15 @@ export interface ListDecisionsResult {
 
 const DEFAULT_LIMIT = 20;
 
-function formatOne(d: Decision & { retirement?: Retirement }, replaces: string[]): string {
+function formatOne(d: Decision & History, replaces: string[]): string {
   const lines = [productLine("decision", d.decision_date), "", d.title, `ID: ${d.id}`];
   if (d.retirement) lines.push(`Status: ${describeRetirement(d.retirement, Infinity)} (${d.retirement.at.slice(0, 10)})`);
   if (replaces.length > 0) lines.push(`Replaces: ${replaces.map(shortId).join(", ")}`);
   lines.push(`Project: ${d.project || "default"}`);
   if (d.linear_issue) lines.push(`Issue: ${d.linear_issue}`);
+  if (d.amendments) {
+    lines.push("", "Changed since, in part:", ...d.amendments.map((a) => `- ${a.at.slice(0, 10)}: ${a.what_changed} (${shortId(a.by)})`));
+  }
   lines.push("", "Decision:", d.decision, "", "Rationale:", d.rationale);
   for (const [name, values] of [
     ["Alternatives considered", d.alternatives_considered],
@@ -45,7 +48,7 @@ function formatOne(d: Decision & { retirement?: Retirement }, replaces: string[]
 }
 
 function formatList(
-  shown: Array<Decision & { retirement?: Retirement }>,
+  shown: Array<Decision & History>,
   total: number,
   retiredHidden: number,
   offset: number,
@@ -59,6 +62,7 @@ function formatList(
     lines.push(`${d.decision_date}  ${truncate(d.title, 90)}  id:${shortId(d.id)}${issue}`);
     lines.push(`   ${truncate(d.decision.replace(/\s+/g, " "), 120)}`);
     if (d.retirement) lines.push(`   [${describeRetirement(d.retirement)}]`);
+    for (const a of d.amendments ?? []) lines.push(`   Changed by ${shortId(a.by)}: ${truncate(a.what_changed, 100)}`);
   }
   const notes: string[] = [];
   if (offset + shown.length < total && shown.length > 0) notes.push(`More: offset ${offset + shown.length}`);

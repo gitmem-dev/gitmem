@@ -85,6 +85,7 @@ Once the MCP server is running, your agent gets these tools:
 | `create_learning` | Capture a mistake (scar), success (win), or pattern |
 | `create_decision` | Log an architectural or operational decision |
 | `retire_record` | A scar or decision is out of date — replaced by another, fixed, or no longer true |
+| `compaction_suggestions` | Memory feels crowded or repetitive — lists duplicates and out-of-date records for the person to review |
 | `list_decisions` | Read past decisions by project, date or text, or open one by ID |
 | `list_threads` | See unresolved work carrying over between sessions |
 | `create_thread` | Track something that needs follow-up later |

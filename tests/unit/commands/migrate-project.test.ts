@@ -264,13 +264,15 @@ describe("Pro", () => {
         link(53, "Decision: Neither", "Doc: code/billing", { source_type: "decision", source_id: uuid(32) }),
         link(54, `Session: ${S}`, "Thread: gone"),
         link(55, `Session: ${OTHER}`, "Thread: gone"),
+        link(56, `Amended by ${uuid(32)}: a part`, uuid(30), { source_type: "amendment" }), // the amended decision moves
+        link(57, `Amended by ${uuid(30)}: a part`, uuid(32), { source_type: "amendment" }), // only the later one moves
       ];
     });
 
     it("moves matching records, what was made in a matching session, and the links of both", async () => {
       expect(await run("--from", "default", "--to", "billing", "--match", "code/billing", "--yes")).toBe(0);
       const moved = Object.values(tables).flat().filter((r) => r.project === "billing").map((r) => r.id).sort();
-      expect(moved).toEqual([10, 20, 30, 31, 40, 50, 52, 54].map(uuid).sort());
+      expect(moved).toEqual([10, 20, 30, 31, 40, 50, 52, 54, 56].map(uuid).sort());
     });
 
     it("a retirement stays readable when its two records end up in different projects", async () => {

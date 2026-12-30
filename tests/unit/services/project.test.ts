@@ -196,6 +196,11 @@ describe("init", () => {
     expect(named()).toBeUndefined();
   });
 
+  it("knows a Pro store by its secret files too", () => {
+    expect(init([], { SUPABASE_URL_FILE: path.join(home, "url") })).toContain("No project name set");
+    expect(named()).toBeUndefined();
+  });
+
   it("writes no name of its own when GITMEM_PROJECT gives one, or in a dry run", () => {
     expect(init([], { GITMEM_PROJECT: "env-name" })).toContain("Project: env-name");
     expect(named()).toBeUndefined();

@@ -1,19 +1,20 @@
 ---
 title: "retire_record"
-description: "Retire a scar, win, pattern or decision that is out of date: another record replaces it, or it is fixed or no longer true."
+description: "Retire scars, wins, patterns or decisions that are out of date: another record replaces them, or they are fixed or no longer true."
 ---
 
 # retire_record
 
 **Tier:** Free
 
-Retire a scar, win, pattern or decision that is out of date: another record replaces it, or it is fixed or no longer true. recall and session_start stop showing it; search still finds it, marked. Nothing is deleted, and reopen_record undoes it. Give exactly one of replaced_by or evidence.
+Retire scars, wins, patterns or decisions that are out of date: another record replaces them, or they are fixed or no longer true. recall and session_start stop showing them; search still finds them, marked. Nothing is deleted, and reopen_record undoes it. Give one of id or ids, and one of replaced_by or evidence.
 
 ## Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `id` | string | Yes | ID of the record to retire: the UUID, or the short ID shown by recall, search or list_decisions |
+| `id` | string | No | ID of the record to retire: the UUID, or the short ID shown by recall, search or list_decisions |
+| `ids` | string[] | No | Instead of id: several records to retire for the same reason, such as duplicates of one scar. All are retired, or none, and the answer has a batch ID that undoes them together. |
 | `replaced_by` | string | No | ID of the record that replaces it, in the same project |
 | `evidence` | string | No | What makes it out of date when nothing replaces it: a commit, a PR, or the reason it no longer applies |
 

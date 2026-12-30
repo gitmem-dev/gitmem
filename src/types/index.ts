@@ -183,6 +183,8 @@ export interface RecentDecision {
   title: string;
   decision: string;
   date: string;
+  /** GIT-147: what later decisions changed in it. */
+  amended?: string[];
 }
 
 export interface RecentWin {
@@ -399,6 +401,8 @@ export interface CreateDecisionParams {
   project?: Project;
   /** GIT-147: ids of the records this one replaces. */
   supersedes?: string[];
+  /** GIT-147: decisions this one changes in part. They stay in force. */
+  amends?: Array<{ id: string; what_changed: string }>;
 }
 
 export interface CreateDecisionResult extends WriteResult {

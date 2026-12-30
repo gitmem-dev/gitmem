@@ -131,18 +131,23 @@ function findTranscriptPath(explicitPath?: string): string | null {
 /**
  * Find the most recently modified transcript file in Claude Code projects directory
  * Search by recency, not by filename matching (supports post-compaction)
+ * @internal exported for tests
  */
-function findMostRecentTranscript(projectsDir: string, cwdBasename: string, cwdFull: string): string | null {
-  // Claude Code names project dirs by replacing / with - in the full CWD path
+export function findMostRecentTranscript(projectsDir: string, cwdBasename: string, cwdFull: string): string | null {
+  // Claude Code names project dirs by replacing everything but letters and digits
+  // in the full CWD path with -
   // e.g., /Users/dev/my-project -> -Users-dev-my-project
-  const claudeCodeDirName = cwdFull.replace(/\//g, "-");
+  //       C:\Users\dev\my.app  -> C--Users-dev-my-app (GIT-136)
+  const claudeCodeDirName = cwdFull.replace(/[^a-zA-Z0-9]/g, "-");
 
-  const possibleDirs = [
+  // A Set: for most paths the first two are the same folder.
+  const possibleDirs = new Set([
     path.join(projectsDir, claudeCodeDirName),  // Primary: full path with dashes
+    path.join(projectsDir, cwdFull.replace(/\//g, "-")), // Only the slashes replaced, as looked for before
     path.join(projectsDir, "-workspace"),
     path.join(projectsDir, "workspace"),
     path.join(projectsDir, cwdBasename),         // Legacy fallback
-  ];
+  ]);
 
   let allTranscripts: Array<{ path: string; mtime: Date }> = [];
 

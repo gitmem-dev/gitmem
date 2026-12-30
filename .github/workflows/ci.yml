@@ -89,6 +89,28 @@ jobs:
       - name: Dependency audit (no unused deps)
         run: npx depcheck --ignores="@types/*" --json | node -e "const d=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const unused=d.dependencies||[]; if(unused.length){console.error('Unused dependencies:',unused);process.exit(1)}"
 
+  # GIT-136: the unit suite on Windows, where users run the server too. Not in
+  # publish's needs yet: written without a Windows machine, so its first runs
+  # may show failures nobody could see before. Add it there once it is green.
+  unit-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build
+        run: npm run build
+
+      - name: Unit tests
+        run: npm run test:unit
+
   # GIT-83 / GIT-112: the hook suite on a runner WITHOUT jq (or ps). The hooks
   # fall back to node and bash builtins there; on 1.10.0 that fallback left
   # Stop enforcement inactive and nothing noticed, because every runner and

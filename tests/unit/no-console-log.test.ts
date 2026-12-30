@@ -51,7 +51,7 @@ describe("no console.log in src/", () => {
     const violations: string[] = [];
 
     for (const file of files) {
-      const relative = file.replace(srcDir, "src");
+      const relative = file.replace(srcDir, "src").replace(/\\/g, "/"); // Windows: src\commands\...
       // CLI commands use stdout directly — not MCP stdio
       if (CLI_COMMAND_ALLOWLIST.has(relative)) continue;
 

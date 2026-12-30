@@ -127,7 +127,10 @@ function hashContent(content: string): string {
 /**
  * Chunk a single markdown file into searchable segments
  */
-export function chunkDocument(doc: DocFile): DocChunk[] {
+export function chunkDocument(input: DocFile): DocChunk[] {
+  // GIT-136: with CRLF line endings (a Windows checkout) no H2 header or blank
+  // line was recognised. The hash stays that of the file as it is on disk.
+  const doc = { ...input, content: input.content.replace(/\r\n/g, "\n") };
   const title = extractTitle(doc.content, doc.relative_path);
   const category = extractCategory(doc.relative_path);
   const chunks: DocChunk[] = [];

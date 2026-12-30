@@ -113,7 +113,8 @@ describe("client identity", () => {
     expect(isLauncherCommand("node /home/x/gitmem-repro/clienthost.mjs")).toBe(false);
   });
 
-  it("finds the client among the real ancestors of this process", () => {
+  // Windows has no ps or /proc: the client is unknown there (see the GIT-136 test).
+  it.skipIf(process.platform === "win32")("finds the client among the real ancestors of this process", () => {
     const client = findClientPid(process.pid);
     expect(client).not.toBeNull();
     expect(getAncestors(process.pid).map((a) => a.pid)).toContain(client);
@@ -149,12 +150,12 @@ describe("findResumableSessionOnDisk — adoption after a server dies", () => {
     const entry = findResumableSessionOnDisk("gitmem");
     expect(entry?.session_id).toBe(SID);
     expect(entry?.pid).toBe(process.pid);
-    expect(entry?.client_pid).toBe(getClientPid());
+    expect(entry?.client_pid ?? null).toBe(getClientPid());
     expect(readSession().pid).toBe(process.pid);
     expect(readSession().owner.server_pid).toBe(process.pid);
     const reg = listActiveSessions().find((s) => s.session_id === SID);
     expect(reg?.pid).toBe(process.pid);
-    expect(reg?.client_pid).toBe(getClientPid());
+    expect(reg?.client_pid ?? null).toBe(getClientPid());
   });
 
   it("still adopts a session written before GIT-128 (no owner)", () => {

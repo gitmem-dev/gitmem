@@ -1,0 +1,4 @@
+# GIT-136: text files are checked out with LF on every system. Git for Windows
+# turns them into CRLF by default; bash then fails on the hook scripts, and
+# npm would publish them that way.
+* text=auto eol=lf

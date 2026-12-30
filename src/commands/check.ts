@@ -12,6 +12,7 @@
  */
 
 import { existsSync, mkdirSync, writeFileSync, readdirSync, statSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 import {
   DiagnosticsCollector,
@@ -23,7 +24,7 @@ import {
   anonymizePath,
   getSafeEnvironmentInfo,
 } from "../diagnostics/index.js";
-import { getCache, CacheService } from "../services/cache.js";
+import { getCache, CacheService, defaultCacheDir } from "../services/cache.js";
 import { isPermissionDenied, permissionAdvice } from "../services/store-permission.js";
 import { getTier, hasSupabase } from "../services/tier.js";
 import { getGitmemDir } from "../services/gitmem-dir.js";
@@ -90,8 +91,7 @@ export async function runQuickCheck(): Promise<{
   // Cache check
   const cache = getCache();
   const cacheEnabled = cache.isEnabled();
-  const cachePath = process.env.GITMEM_CACHE_DIR ||
-    (process.env.HOME ? `${process.env.HOME}/.cache/gitmem` : "/tmp/gitmem-cache");
+  const cachePath = defaultCacheDir();
 
   const configuration: DiagnosticReport["configuration"] = {
     supabaseConfigured: hasSupabase(),
@@ -399,7 +399,7 @@ async function runFullCheck(): Promise<DiagnosticReport["benchmarks"]> {
       "coldStart",
       async () => {
         // Simulate cold start by creating new cache instance
-        const testCache = new CacheService(`/tmp/gitmem-bench-${Date.now()}`);
+        const testCache = new CacheService(join(tmpdir(), `gitmem-bench-${Date.now()}`));
         await testCache.getStats();
       },
       5

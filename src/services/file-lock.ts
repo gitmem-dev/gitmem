@@ -12,10 +12,15 @@
 
 import * as fs from "fs";
 import * as os from "os";
+import { isWindowsBusyError, retryWhileBusySync } from "./windows-files.js";
 
 const STALE_THRESHOLD_MS = 30_000; // 30 seconds — critical section takes <10ms
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_RETRY_MS = 25;
+// GIT-136: on Windows, creating a lock file whose previous holder is still
+// deleting it fails with EPERM, not EEXIST. That passes quickly; a folder
+// nobody may write to gives the same code and must still be reported.
+const WINDOWS_BUSY_LIMIT_MS = 1_000;
 
 interface LockContents {
   pid: number;
@@ -61,7 +66,8 @@ export function acquireLockSync(
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
   retryMs: number = DEFAULT_RETRY_MS
 ): void {
-  const deadline = Date.now() + timeoutMs;
+  const started = Date.now();
+  const deadline = started + timeoutMs;
 
   while (true) {
     try {
@@ -77,6 +83,10 @@ export function acquireLockSync(
       return;
     } catch (err: unknown) {
       const error = err as NodeJS.ErrnoException;
+      if (isWindowsBusyError(error) && Date.now() - started < Math.min(timeoutMs, WINDOWS_BUSY_LIMIT_MS)) {
+        sleepSync(retryMs);
+        continue;
+      }
       if (error.code !== "EEXIST") {
         throw new Error(`[file-lock] Failed to create lock file ${lockPath}: ${error.message}`);
       }
@@ -129,7 +139,8 @@ export function acquireLockSync(
  */
 export function releaseLockSync(lockPath: string): void {
   try {
-    fs.unlinkSync(lockPath);
+    // GIT-136: a lock left behind holds every other process off for 30 s.
+    retryWhileBusySync(() => fs.unlinkSync(lockPath));
   } catch (err: unknown) {
     const error = err as NodeJS.ErrnoException;
     if (error.code !== "ENOENT") {

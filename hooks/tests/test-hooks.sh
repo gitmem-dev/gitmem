@@ -720,6 +720,27 @@ GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" GITMEM_DIR="rel/.gitmem")
 [ "$GOT" = "$R_CWD/rel/.gitmem" ] && pass "relative GITMEM_DIR is made absolute" \
     || fail "relative GITMEM_DIR" "$R_CWD/rel/.gitmem" "$GOT"
 
+# GIT-136: Git Bash on Windows, imitated: OSTYPE says msys, and a stub cygpath
+# answers as the real one does for /c/... paths.
+GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" OSTYPE=msys GITMEM_DIR='C:\Users\me\.gitmem')
+[ "$GOT" = "C:/Users/me/.gitmem" ] && pass "Windows: GITMEM_DIR with a drive letter is absolute" \
+    || fail "Windows GITMEM_DIR" "C:/Users/me/.gitmem" "$GOT"
+
+GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" OSTYPE=msys GITMEM_HOME='D:\data')
+[ "$GOT" = "D:/data/.gitmem" ] && pass "Windows: GITMEM_HOME with a drive letter is absolute" \
+    || fail "Windows GITMEM_HOME" "D:/data/.gitmem" "$GOT"
+
+mkdir -p "$TMPDIR/cygpath-bin"
+printf '#!/bin/sh\nprintf "%%s" "$2" | sed "s|^/c/|C:/|"\n' > "$TMPDIR/cygpath-bin/cygpath"
+chmod +x "$TMPDIR/cygpath-bin/cygpath"
+GOT=$(resolve_root "$R_CWD" HOME="/c/Users/me" OSTYPE=msys PATH="$TMPDIR/cygpath-bin:$PATH")
+[ "$GOT" = "C:/Users/me/.gitmem" ] && pass "Windows: a /c/... home becomes C:/..., which node can open" \
+    || fail "Windows HOME" "C:/Users/me/.gitmem" "$GOT"
+
+GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" GITMEM_DIR='C:/odd')
+[ "$GOT" = "$R_CWD/C:/odd" ] && pass "elsewhere C:/odd is still a relative path" \
+    || fail "C:/ off Windows" "$R_CWD/C:/odd" "$GOT"
+
 # Hooks find the store from any cwd, and ignore a decoy .gitmem in cwd.
 setup_state 10 60
 create_session_registry "test-session"
@@ -767,6 +788,12 @@ setup_state 0 0
 OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 echo "$OUTPUT" | grep -q "block" && pass "recall-check reads the live session's scars (dead newer entry skipped)" \
     || fail "recall-check live session" "block on unconfirmed scar of live-old" "$OUTPUT"
+
+# GIT-136: Git Bash's own kill does not know Windows pids. A bash function
+# stands in for that: it knows no pid at all.
+GOT=$(OSTYPE=msys bash -c 'kill() { return 1; }; ps() { return 1; }; . "$0/scripts/resolve-root.sh"; gitmem_live_session_ids | tr "\n" " "' "$SCRIPT_DIR")
+[ "$GOT" = "live-old " ] && pass "Windows: live sessions are found, the dead one skipped, without bash's kill" \
+    || fail "Windows live session ids" "live-old" "$GOT"
 
 # The pid check needs no `ps` (minimal images have none).
 GOT=$(PATH="$TMPDIR/no-ps-bin" "$BASH" -c '. "$0/scripts/resolve-root.sh"; gitmem_pid_alive $$ && echo alive; gitmem_pid_alive '"$DEAD_PID"' || echo dead' "$SCRIPT_DIR" 2>/dev/null | tr "\n" " ")

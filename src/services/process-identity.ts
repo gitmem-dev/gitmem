@@ -36,6 +36,11 @@ interface ProcessInfo {
 }
 
 function readProcess(pid: number): ProcessInfo | null {
+  // GIT-136: Windows has neither /proc nor a ps that takes these options, so the
+  // client is unknown there and sessions carry no owner. The hooks cannot name
+  // their client on Windows either: recording one only here would leave them
+  // finding no session of their own. GITMEM_CLIENT_PID still sets it by hand.
+  if (process.platform === "win32") return null;
   try {
     if (process.platform === "linux" && fs.existsSync(`/proc/${pid}/stat`)) {
       const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");

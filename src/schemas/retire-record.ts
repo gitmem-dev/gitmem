@@ -4,11 +4,14 @@
 
 import { z } from "zod";
 
+/** Most records one call retires. */
+export const MAX_IDS = 50;
+
 export const RetireRecordParamsSchema = z
   .object({
     id: z.string().min(1).optional(),
     /** Several at once, for one reason. All of them are retired, or none. */
-    ids: z.array(z.string().min(1)).min(1).max(50).optional(),
+    ids: z.array(z.string().min(1)).min(1).max(MAX_IDS).optional(),
     replaced_by: z.string().min(1).optional(),
     evidence: z.string().max(2000).optional(),
   })

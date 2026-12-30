@@ -119,11 +119,11 @@ describe("retiring several at once", () => {
     const first = await retireBatch(await records(1, 2), { evidence: "fixed" });
     const second = await retireBatch(await records(3), { evidence: "fixed" });
     await reopenRecord(await findRecord(id(1)));
-    expect((await reopenBatch(first)).map((r) => r.id)).toEqual([id(2)]);
+    expect((await reopenBatch(first)).records.map((r) => r.id)).toEqual([id(2)]);
     expect([...(await getRetirements([1, 2, 3].map(id))).keys()]).toEqual([id(3)]);
     await expect(reopenBatch(first)).rejects.toThrow(/Nothing is retired/);
     await expect(reopenBatch("x},is_active.eq.(1")).rejects.toThrow(/not a batch ID/);
-    expect(await reopenBatch(second.toUpperCase())).toHaveLength(1);
+    expect((await reopenBatch(second.toUpperCase())).records).toHaveLength(1);
   });
 });
 
@@ -132,7 +132,16 @@ it("says how far an undo got when the store fails part way", async () => {
   store.failPatchOf = "gitmem_learnings";
   await expect(reopenBatch(batch)).rejects.toThrow(/1 of 2 were reopened.*again.*patch refused/);
   store.failPatchOf = null;
-  expect((await reopenBatch(batch)).map((r) => r.id)).toEqual([id(1)]);
+  expect((await reopenBatch(batch)).records.map((r) => r.id)).toEqual([id(1)]);
+});
+
+it("undoes the rest of a batch when a record of it was deleted from the store", async () => {
+  const batch = await retireBatch([await findRecord(id(1)), await findRecord(id(2)), await findRecord(id(4))], { evidence: "fixed" });
+  store.tables.gitmem_learnings = store.tables.gitmem_learnings.filter((r) => r.id !== id(1));
+  const { records, missing } = await reopenBatch(batch);
+  expect(records.map((r) => r.id)).toEqual([id(2), id(4)]);
+  expect(missing).toEqual([id(1)]);
+  await expect(reopenBatch(batch)).rejects.toThrow(/no longer in the store/);
 });
 
 describe("amendments", () => {

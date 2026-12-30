@@ -16,7 +16,8 @@ import { listDecisions } from "../services/decision-store.js";
 import { shortId } from "../services/record-lifecycle.js";
 import { Timer } from "../services/metrics.js";
 import { dimText, productLine, truncate, wrapDisplay } from "../services/display-protocol.js";
-import { groupAlike, reasonsFor, MAX_COMPARED, type Reason, type UsageRow } from "../services/compaction.js";
+import { groupAlike, reasonsFor, wasApplied, wasDismissed, MAX_COMPARED, type Reason, type UsageRow } from "../services/compaction.js";
+import { MAX_IDS } from "../schemas/retire-record.js";
 import type { CompactionSuggestionsParams } from "../schemas/compaction-suggestions.js";
 
 interface Entry {
@@ -121,8 +122,8 @@ async function loadUsage(ids: string[]): Promise<UsageRow[]> {
 const call = (ids: string[], rest: string) =>
   `retire_record(${ids.length === 1 ? `id: "${shortId(ids[0])}"` : `ids: [${ids.map((id) => `"${shortId(id)}"`).join(", ")}]`}, ${rest})`;
 
-/** For a shell. A title can hold quotes, $ or backticks. */
-const quoted = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
+/** For a shell, and shells differ in how they quote, so anything but plain text is left for the person to fill in. */
+const shellArg = (text: string, otherwise: string) => (/^\w[\w .-]*$/.test(text) ? `"${text}"` : otherwise);
 
 function fromReasons(entries: Map<string, Entry>, reasons: Map<string, Reason[]>, project: string): Suggestion[] {
   const suggestions: Suggestion[] = [];
@@ -149,7 +150,7 @@ function fromReasons(entries: Map<string, Entry>, reasons: Map<string, Reason[]>
       suggestions.push({
         reason: kind, ids: [id], quotes,
         why: `${times} it belongs to another project`,
-        apply: `npx gitmem-mcp migrate-project --from ${quoted(project)} --to <that project> --match ${quoted(entries.get(id)!.title)} --dry-run`,
+        apply: `npx gitmem-mcp migrate-project --from ${shellArg(project, "<this project>")} --to <that project> --match ${shellArg(id, "<words from its title>")} --dry-run`,
       });
     }
   }
@@ -170,9 +171,9 @@ function suggestKeep(members: Entry[]): { keep: Entry; because: string } {
   return { keep, because };
 }
 
-function fromAlike(entries: Map<string, Entry>, vectors: Map<string, number[]>): Suggestion[] {
+async function fromAlike(entries: Map<string, Entry>, vectors: Map<string, number[]>): Promise<Suggestion[]> {
   const items = [...entries.values()].slice(0, MAX_COMPARED).map((e) => ({ id: e.id, title: e.title, text: e.text, group: e.type }));
-  return groupAlike(items, vectors).map((group) => {
+  return (await groupAlike(items, vectors)).map((group) => {
     const members = group.ids.map((id) => entries.get(id)!);
     const alike = `${members.length} ${members[0].type === "decision" ? "decisions" : `${members[0].type} records`} say nearly the same (by ${group.by})`;
     if (members[0].kind === "decision") {
@@ -187,8 +188,9 @@ function fromAlike(entries: Map<string, Entry>, vectors: Map<string, number[]>):
     const rest = members.filter((m) => m.id !== keep.id).map((m) => m.id);
     return {
       reason: "alike", ids: [keep.id, ...rest], keep: keep.id, quotes: [],
-      why: `${alike}. Suggested to keep: ${shortId(keep.id)}, ${because}`,
-      apply: call(rest, `replaced_by: "${shortId(keep.id)}"`),
+      why: `${alike}. Suggested to keep: ${shortId(keep.id)}, ${because}` +
+        (rest.length > MAX_IDS ? `. The call has the first ${MAX_IDS}; ask again for the rest` : ""),
+      apply: call(rest.slice(0, MAX_IDS), `replaced_by: "${shortId(keep.id)}"`),
     };
   });
 }
@@ -227,23 +229,29 @@ export async function compactionSuggestions(params: CompactionSuggestionsParams)
     for (const row of usage) {
       const entry = learningMap.get(row.scar_id);
       if (!entry) continue;
-      if (row.reference_type === "explicit") entry.applied++;
-      else if (/ \((?:N_A|REFUTED)\)/.test(row.reference_context ?? "")) entry.dismissed++;
+      if (wasApplied(row)) entry.applied++;
+      else if (wasDismissed(row)) entry.dismissed++;
     }
     const decisionMap = new Map(decisions.map((d) => [d.id, d]));
     const entries = new Map([...learningMap, ...decisionMap]);
     const byReason = fromReasons(learningMap, reasonsFor(usage, [...entries.keys()]), project);
+    const vectors: Map<string, number[]> = hasSupabase() ? getLocalVectorSearch().getVectors() : new Map();
     const suggestions = [
       ...byReason.filter((s) => s.reason === "corrected"),
       ...byReason.filter((s) => s.reason === "fixed"),
-      ...fromAlike(learningMap, hasSupabase() ? getLocalVectorSearch().getVectors() : new Map()),
-      ...fromAlike(decisionMap, new Map()),
+      ...await fromAlike(learningMap, vectors),
+      ...await fromAlike(decisionMap, new Map()),
       ...byReason.filter((s) => s.reason === "elsewhere"),
     ];
     const shown = suggestions.slice(0, params.limit ?? DEFAULT_LIMIT);
     const notes = [learnings, decisions].some((l) => l.length > MAX_COMPARED)
       ? [`Only the newest ${MAX_COMPARED} of each kind were compared`]
       : [];
+    // Without its vector a record is only found when the wording is close too.
+    const byWords = learnings.slice(0, MAX_COMPARED).filter((l) => !vectors.has(l.id)).length;
+    if (hasSupabase() && byWords > 0) {
+      notes.push(`${byWords} of ${Math.min(learnings.length, MAX_COMPARED)} learnings were compared by wording only, because the search index of this server does not hold them`);
+    }
     return {
       success: true,
       suggestions: shown,

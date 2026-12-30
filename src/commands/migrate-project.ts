@@ -206,7 +206,7 @@ export function selectMatching(rows: Selection, match: string): Selection {
   const has = (kind: Kind, r: Row) => {
     const { title, text } = KINDS[kind];
     const all = [...(title ? [title] : []), ...text].map((c) => textIn(r[c])).join("\n").toLowerCase();
-    return all.includes(needle) || (kind === "sessions" && textIn(r.transcript_path).toLowerCase().includes(dashed));
+    return all.includes(needle) || String(r.id).toLowerCase() === needle || (kind === "sessions" && textIn(r.transcript_path).toLowerCase().includes(dashed));
   };
   const picked: Selection = new Map();
   const pick = (kind: Kind, test: (r: Row) => boolean) => {
@@ -477,7 +477,8 @@ ${USAGE}
   --from <name>    Project to take records from. "default" is where records go
                    when nothing names a project.
   --to <name>      Project to move them to. It does not have to exist yet.
-  --match <text>   Only records whose text contains this, in any case. A session
+  --match <text>   Only records whose text contains this, in any case, or the
+                   one record with this full ID. A session
                    also matches by its transcript path, and on the free tier by
                    its working directory. A matching session takes along the
                    decisions and threads made in it. Learnings are not tied to a

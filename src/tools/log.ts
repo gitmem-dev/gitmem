@@ -57,6 +57,8 @@ export interface LogResult {
   total: number;
   /** Offset of the next page. Absent on the last one. */
   next_offset?: number;
+  /** Set when the store could not be read. No entries then says nothing about what is in it. */
+  error?: string;
   filters: {
     project: string;
     learning_type?: string;
@@ -66,6 +68,23 @@ export interface LogResult {
   };
   display?: string;
   performance: PerformanceData;
+}
+
+/** Supabase answers with at most 1,000 rows unless the project says otherwise, and one row is asked for beyond the page. */
+const MAX_PAGE = 999;
+
+/** An empty page would be read as the end of the log. */
+function logFailed(error: unknown, project: string, latencyMs: number): LogResult {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error("[log] Query failed:", message);
+  return {
+    entries: [],
+    total: 0,
+    error: message,
+    filters: { project },
+    display: wrapDisplay(`Could not read the log: ${message}`),
+    performance: buildPerformanceData("log", latencyMs, 0),
+  };
 }
 
 // --- Display Formatting ---
@@ -110,7 +129,7 @@ export async function log(params: LogParams): Promise<LogResult> {
   const timer = new Timer();
   const metricsId = uuidv4();
 
-  const limit = params.limit || 10;
+  const limit = hasSupabase() ? Math.min(params.limit || 10, MAX_PAGE) : params.limit || 10;
   const offset = params.offset ?? 0;
   const project: Project = resolveProject(params.project);
   const typeFilter = params.learning_type;
@@ -144,29 +163,27 @@ export async function log(params: LogParams): Promise<LogResult> {
       // Also fetch decisions (unless filtering by learning_type or severity, which don't apply to decisions)
       let allEntries: LogEntry[] = [...records];
       if (!typeFilter && !severityFilter) {
-        try {
-          const decisions = (await storage.query<{
-            id: string;
-            title: string;
-            decision: string;
-            created_at: string;
-            linear_issue?: string;
-            project?: string;
-          }>("decisions", { order: "created_at.desc" })).filter((d) => (d.project || "default") === project);
+        const decisions = (await storage.query<{
+          id: string;
+          title: string;
+          decision: string;
+          created_at: string;
+          linear_issue?: string;
+          project?: string;
+        }>("decisions", { order: "created_at.desc" })).filter((d) => (d.project || "default") === project);
 
-          const retirements = await getRetirements(decisions.map(d => d.id));
-          const decisionEntries: LogEntry[] = decisions.map(d => ({
-            id: d.id,
-            title: d.title,
-            learning_type: "decision",
-            severity: "",
-            created_at: d.created_at,
-            source_linear_issue: d.linear_issue,
-            project: d.project || project,
-            ...(retirements.has(d.id) && { retired: describeRetirement(retirements.get(d.id)!) }),
-          }));
-          allEntries = [...allEntries, ...decisionEntries];
-        } catch { /* decisions file may not exist */ }
+        const retirements = await getRetirements(decisions.map(d => d.id));
+        const decisionEntries: LogEntry[] = decisions.map(d => ({
+          id: d.id,
+          title: d.title,
+          learning_type: "decision",
+          severity: "",
+          created_at: d.created_at,
+          source_linear_issue: d.linear_issue,
+          project: d.project || project,
+          ...(retirements.has(d.id) && { retired: describeRetirement(retirements.get(d.id)!) }),
+        }));
+        allEntries = [...allEntries, ...decisionEntries];
       }
 
       // Sort by created_at descending
@@ -202,14 +219,7 @@ export async function log(params: LogParams): Promise<LogResult> {
         }),
       };
     } catch (error) {
-      const latencyMs = timer.stop();
-      return {
-        entries: [],
-        total: 0,
-        filters: { project },
-        display: buildLogDisplay([], 0, { project }),
-        performance: buildPerformanceData("log", latencyMs, 0),
-      };
+      return logFailed(error, project, timer.stop());
     }
   }
 
@@ -299,15 +309,6 @@ export async function log(params: LogParams): Promise<LogResult> {
       performance: perfData,
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("[log] Query failed:", message);
-    const latencyMs = timer.stop();
-    return {
-      entries: [],
-      total: 0,
-      filters: { project },
-      display: buildLogDisplay([], 0, { project }),
-      performance: buildPerformanceData("log", latencyMs, 0),
-    };
+    return logFailed(error, project, timer.stop());
   }
 }

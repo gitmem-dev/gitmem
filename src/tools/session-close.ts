@@ -908,7 +908,10 @@ function bridgeScarsToUsageRecords(
         if (reflection) {
           // Reflection provides definitive signal
           executionSuccessful = reflection.outcome === "OBEYED" ? true : false;
-          context = usageContext(scar.scar_title, reflection.outcome, reflection.evidence);
+          // "Did not apply" says more about the scar than "nothing went wrong".
+          context = confirmation.decision === "N_A" && reflection.outcome === "OBEYED"
+            ? usageContext(scar.scar_title, confirmation.decision, confirmation.evidence)
+            : usageContext(scar.scar_title, reflection.outcome, reflection.evidence);
         } else {
           // Fall back to confirmation-based default
           // APPLYING/N_A = task proceeded normally (true), REFUTED = outcome unknown (null)

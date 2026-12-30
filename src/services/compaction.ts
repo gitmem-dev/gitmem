@@ -81,10 +81,12 @@ const dot = (a: number[], b: number[]) => {
  *
  * vectors: unit-length embeddings by id. A pair without them is compared on words.
  */
-export function groupAlike(items: Comparable[], vectors: Map<string, number[]> = new Map()): AlikeGroup[] {
+export async function groupAlike(items: Comparable[], vectors: Map<string, number[]> = new Map()): Promise<AlikeGroup[]> {
   const weights = wordWeights(items);
   const near = items.map(() => new Map<number, { similarity: number; by: AlikeGroup["by"] }>());
   for (let i = 0; i < items.length; i++) {
+    // Seconds of work on a large store. Let the server answer other calls in between.
+    if (i % 25 === 24) await new Promise((resolve) => setImmediate(resolve));
     const vi = vectors.get(items[i].id);
     for (let j = i + 1; j < items.length; j++) {
       if (items[i].group !== items[j].group) continue;
@@ -154,7 +156,12 @@ export interface Reason {
 }
 
 /** session_close writes "<title> (N_A): <what the agent said>". Older versions left out what was said. */
-const SAID_RE = / \((N_A|REFUTED)\): ([\s\S]+)$/;
+const SAID_RE = / \((?:N_A|REFUTED)\): ([\s\S]+)$/;
+const DISMISSED_RE = / \((?:N_A|REFUTED)\)(?::|$)/;
+
+/** "explicit" is what the agent first said. It may have refuted the scar at the end of the same session. */
+export const wasDismissed = (row: UsageRow) => DISMISSED_RE.test(row.reference_context ?? "");
+export const wasApplied = (row: UsageRow) => row.reference_type === "explicit" && !wasDismissed(row);
 const FIXED_RE =
   /\b(?:(?:already|since|now|was|is|been|got) (?:fixed|resolved|removed|deleted|retired|replaced|obsolete|outdated|superseded|deprecated)|no longer (?:exists?|applies|true|used|the case|needed|happens?|possible)|(?:fixed|resolved|removed) (?:in|by|since|with)|out of date|obsolete)\b/i;
 const ELSEWHERE_RE =
@@ -168,12 +175,12 @@ const ID_RE = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 export function reasonsFor(rows: UsageRow[], knownIds: string[]): Map<string, Reason[]> {
   const applied = new Map<string, string>();
   for (const row of rows) {
-    if (row.reference_type !== "explicit" || !row.surfaced_at) continue;
+    if (!wasApplied(row) || !row.surfaced_at) continue;
     if (row.surfaced_at > (applied.get(row.scar_id) ?? "")) applied.set(row.scar_id, row.surfaced_at);
   }
   const reasons = new Map<string, Reason[]>();
   for (const row of rows) {
-    const quote = row.reference_context?.match(SAID_RE)?.[2].trim();
+    const quote = row.reference_context?.match(SAID_RE)?.[1].trim();
     const at = row.surfaced_at ?? "";
     if (!quote || at <= (applied.get(row.scar_id) ?? "")) continue;
     const named = (quote.match(ID_RE) ?? []).map((id) => id.toLowerCase());

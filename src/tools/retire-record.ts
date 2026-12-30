@@ -21,6 +21,7 @@ import {
   retireBatch,
   shortId,
   LifecycleError,
+  PartlyReopenedError,
   type StoredRecord,
 } from "../services/record-lifecycle.js";
 import type { WriteResult } from "../types/index.js";
@@ -75,9 +76,12 @@ async function change(asked: string, verb: string, apply: () => Promise<Outcome>
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const reopened = error instanceof PartlyReopenedError ? error.reopened : [];
+    await refreshCaches(reopened);
     return {
-      ...notStored(),
+      ...(reopened.length > 0 ? { ...writeResult(hasSupabase()), success: false } : notStored()),
       id: asked,
+      ...(reopened.length > 0 && { ids: reopened.map((r) => r.id) }),
       error: message,
       display: wrapDisplay(
         error instanceof LifecycleError ? `Not ${verb}: ${message} (nothing stored)` : `Failed: not ${verb}. ${message}`
@@ -125,8 +129,10 @@ export async function retireRecord(params: RetireRecordParams): Promise<RecordCh
 export async function reopenRecord(params: ReopenRecordParams): Promise<RecordChangeResult> {
   return change(params.id ?? params.batch ?? "", "reopened", async () => {
     if (params.batch) {
-      const records = await reopenBatch(params.batch);
-      return { records, text: [`Reopened ${records.length} records`, ...records.map((r) => `- ${label(r)}`)].join("\n") };
+      const { records, missing } = await reopenBatch(params.batch);
+      const lines = [`Reopened ${records.length} records`, ...records.map((r) => `- ${label(r)}`)];
+      if (missing.length > 0) lines.push(`No longer in the store: ${missing.map(shortId).join(", ")}`);
+      return { records, text: lines.join("\n") };
     }
     const record = await findRecord(params.id!);
     await reopen(record);

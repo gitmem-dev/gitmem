@@ -17,7 +17,7 @@ async function loadClient() {
 }
 
 function okJson(body: unknown) {
-  return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) } as unknown as Response;
+  return { ok: true, status: 200, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) } as unknown as Response;
 }
 
 describe("supabase-client transport (GIT-97)", () => {
@@ -68,6 +68,29 @@ describe("supabase-client transport (GIT-97)", () => {
     const url = new URL((fetchMock.mock.calls[0] as [string])[0]);
     expect(url.searchParams.get("title")).toBe("eq.Done != Deployed. Verify the row.");
     expect(url.searchParams.get("select")).toBe("id,title");
+  });
+
+  it.each([
+    ["my.app", "eq.my.app"],
+    ["in.house", "eq.in.house"],
+    ["is.it", "eq.is.it"],
+    ["Done != Deployed.", "eq.Done != Deployed."],
+    ["plain", "eq.plain"],
+    ["eq.my.app", "eq.my.app"],
+    ["gte.2026-01-01", "gte.2026-01-01"],
+    ["in.(a,b)", "in.(a,b)"],
+    ["not.in.(a,b)", "not.in.(a,b)"],
+    ["not.is.false", "not.is.false"],
+    ["cs.{batch-1}", "cs.{batch-1}"],
+    ["fts(english).disk", "fts(english).disk"],
+  ])("directQuery sends the filter %s as %s", async (value, sent) => {
+    const { directQuery, directQueryAll, directPatch } = await loadClient();
+    await directQuery("t", { filters: { project: value, or: "(a.eq.1,b.eq.2)" } });
+    await directQueryAll("t", { filters: { project: value } });
+    await directPatch("t", { project: value }, { a: 1 });
+    const urls = fetchMock.mock.calls.map(([url]) => new URL(url as string).searchParams);
+    expect(urls.map((u) => u.get("project"))).toEqual([sent, sent, sent]);
+    expect(urls[0].get("or")).toBe("(a.eq.1,b.eq.2)");
   });
 
   it("maps null and boolean filters to PostgREST is.*", async () => {

@@ -360,8 +360,19 @@ export async function retireBatch(
   return batch;
 }
 
-/** Bring back what one retireBatch call retired and nothing has changed since. */
-export async function reopenBatch(batch: string): Promise<StoredRecord[]> {
+/** Some records of a batch were reopened, and then the store failed. */
+export class PartlyReopenedError extends Error {
+  constructor(message: string, readonly reopened: StoredRecord[]) {
+    super(message);
+    this.name = "PartlyReopenedError";
+  }
+}
+
+/**
+ * Bring back what one retireBatch call retired and nothing has changed since.
+ * `missing`: ids of records that somebody deleted from the store in the meantime.
+ */
+export async function reopenBatch(batch: string): Promise<{ records: StoredRecord[]; missing: string[] }> {
   const id = batch.trim().toLowerCase().replace(BATCH_PREFIX, "");
   if (!/^[0-9a-f]{8}$/.test(id)) throw new LifecycleError(`"${batch}" is not a batch ID. It has 8 characters, as retire_record printed it.`);
   const tag = BATCH_PREFIX + id;
@@ -374,17 +385,24 @@ export async function reopenBatch(batch: string): Promise<StoredRecord[]> {
     : (await getStorage().query<LinkRow>(LINK_TABLE, {})).filter((r) => r.source_type === ACTIVE && r.domain?.includes(tag));
   if (links.length === 0) throw new LifecycleError(`Nothing is retired under batch ${id}.`);
   const records: StoredRecord[] = [];
+  const missing: string[] = [];
   try {
-    for (const link of links) {
-      const record = await findRecord(link.object);
+    for (const { object } of links) {
+      const found = await Promise.all([rowsById("learnings", object, "id"), rowsById("decisions", object, "id")]);
+      if (found.flat().length === 0) {
+        missing.push(object);
+        continue;
+      }
+      const record = await findRecord(object);
       await reopenRecord(record);
       records.push(record);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`${records.length} of ${links.length} were reopened. Run it again for the rest. ${message}`);
+    throw new PartlyReopenedError(`${records.length} of ${links.length} were reopened. Run it again for the rest. ${message}`, records);
   }
-  return records;
+  if (records.length === 0) throw new LifecycleError(`The records retired under batch ${id} are no longer in the store.`);
+  return { records, missing };
 }
 
 // --- Amending decisions ---

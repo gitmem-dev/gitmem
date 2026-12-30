@@ -428,8 +428,8 @@ for (const target of STORES) {
       expect(text).toContain("fixed or no longer true");
       expect(text).toContain(`retire_record(id: "${short(fixed)}", evidence:`);
       expect(text).toContain("did not apply 1x");
-      // Still true somewhere, so it is moved, not retired. The title is safe to paste into a shell.
-      expect(text).toContain("migrate-project --from 'said' --to <that project> --match 'Ibex'\\''s `tunnel` needs a $TOKEN' --dry-run");
+      // Still true somewhere, so it is moved, not retired. No title in the command: shells quote differently.
+      expect(text).toContain(`migrate-project --from "said" --to <that project> --match "${elsewhere}" --dry-run`);
       expect((await row("learnings", fixed)).is_active).toBe(true);
     });
 

@@ -52,6 +52,12 @@ version since 1.8.0.
 - **On the free tier, two servers saving a learning, decision or session at the same moment no longer lose one of
   them.** (GIT-140)
 - **On the free tier, `log` listed decisions from every project.** (GIT-147)
+- **On the free tier, a damaged store file is reported and left as it is.** gitmem took it for an empty one, so the next
+  save replaced everything in it. Files are now also written in one step, so a crash cannot leave half of one. (GIT-147)
+- **Free-tier search, and finding duplicates, work in every language.** Only English letters counted before, so a lesson
+  in Russian or Japanese was never found. (GIT-147)
+- **On Pro, a project name with a dot in it, such as `my.app`, no longer breaks `log` and other lists.** (GIT-147)
+- **`log` says when the store could not be read.** It said "No entries found". (GIT-147)
 - **`gitmem check` finds the OpenRouter key that `activate` saved.** It looked only at environment variables and reported no
   embedding provider. It now follows `GITMEM_EMBEDDING_PROVIDER` too, as the server does. (GIT-141)
 - **Documented the Ollama and embedding settings**, with a warning not to mix embedding sizes in one store. (GIT-141)

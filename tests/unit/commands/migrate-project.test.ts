@@ -284,6 +284,11 @@ describe("Pro", () => {
       expect(before.get(uuid(22))!.replaced_by).toBe(uuid(20));
     });
 
+    it("a full ID picks that one record", async () => {
+      expect(await run("--from", "default", "--to", "billing", "--match", uuid(22), "--yes")).toBe(0);
+      expect(tables.gitmem_learnings.filter((r) => r.project === "billing").map((r) => r.id)).toEqual([uuid(22)]);
+    });
+
     it("says so when nothing matches", async () => {
       expect(await run("--from", "default", "--to", "billing", "--match", "zzz", "--yes")).toBe(0);
       expect(out).toContain("Nothing to move");

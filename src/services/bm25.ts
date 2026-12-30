@@ -46,11 +46,23 @@ function stem(word: string): string {
 
 // --- Tokenization ---
 
-/** Tokenize and stem text. Strips punctuation, lowercases, stems. */
+/** Scripts that put no spaces between words. */
+const UNSPACED_RE = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}ー]+/gu;
+
+/** "東京都" -> "東京 京都": every two neighbours, which finds words without a dictionary. */
+function pairs(run: string): string {
+  const chars = [...run];
+  if (chars.length < 3) return ` ${run} `;
+  return ` ${chars.slice(1).map((c, i) => chars[i] + c).join(" ")} `;
+}
+
+/** Tokenize and stem text, in any script. Strips punctuation, lowercases, stems. */
 export function tokenize(text: string): string[] {
   return text
+    .normalize("NFC")
     .toLowerCase()
-    .replace(/[^\w\s-]/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, " ")
+    .replace(UNSPACED_RE, pairs)
     .split(/\s+/)
     .filter((t) => t.length > 1)
     .map(stem);

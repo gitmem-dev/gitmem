@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-30
+
 Run `npx gitmem-mcp init` again in each repo to get the new hook scripts. Nothing to change on the database, on any
 version since 1.8.0.
 
@@ -64,7 +66,8 @@ version since 1.8.0.
 - **`session_close` finds the Claude Code transcript** when the folder path has a dot or an underscore in it, and on
   Windows. (GIT-136)
 
-Windows. These come from reading the code and from tests that imitate Windows, not from a Windows machine.
+Windows. Every release is now tested on a Windows machine first: a fresh install, whole sessions on free and Pro, and
+the hooks. A session in a real client there has not been tried yet.
 
 - **The hooks work in Git Bash.** They took every running session for a dead one, so the check before a push and the
   close reminder never appeared. `GITMEM_DIR` and `GITMEM_HOME` may now hold a path like `C:\Users\me`. (GIT-136)

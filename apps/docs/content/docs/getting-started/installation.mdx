@@ -59,7 +59,7 @@ npx gitmem-mcp init --yes
 # Preview what would change (no files written)
 npx gitmem-mcp init --dry-run
 
-# Set a project namespace
+# Name the project (otherwise a new repo is named after its folder)
 npx gitmem-mcp init --project my-app
 ```
 
@@ -199,7 +199,7 @@ If `gitmem-help` returns a command list showing **28 tools (free tier)** or **33
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `GITMEM_DIR` | `.gitmem/` | Storage directory |
-| `GITMEM_DEFAULT_PROJECT` | `default` | Project namespace for scoping |
+| `GITMEM_PROJECT` | none | The project to use when a call does not name one |
 
 See [Configuration](/docs/getting-started/configuration) for full details.
 

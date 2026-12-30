@@ -417,7 +417,7 @@ export function getSessionPath(sessionId: string, filename: string): string {
  * Read the "project" field from .gitmem/config.json.
  * Returns null if the file doesn't exist or has no project field.
  *
- * Precedence (handled by callers): explicit param > config.json > "default"
+ * One step of the order in services/project.ts, which callers should use instead.
  */
 export function getConfigProject(): string | null {
   try {

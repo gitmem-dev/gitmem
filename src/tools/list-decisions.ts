@@ -6,12 +6,12 @@
  * older decision could not be read back at all.
  */
 
-import { getProject } from "../services/session-state.js";
 import { Timer } from "../services/metrics.js";
 import { dimText, productLine, truncate, wrapDisplay } from "../services/display-protocol.js";
 import { describeRetirement, getReplacedIds, shortId, type Retirement } from "../services/record-lifecycle.js";
 import { getDecision, listDecisions as query, type Decision } from "../services/decision-store.js";
 import type { ListDecisionsParams } from "../schemas/list-decisions.js";
+import { resolveProject } from "../services/project.js";
 
 export interface ListDecisionsResult {
   success: boolean;
@@ -83,7 +83,7 @@ export async function listDecisions(params: ListDecisionsParams): Promise<ListDe
       };
     }
 
-    const project = params.project || getProject() || "default";
+    const project = resolveProject(params.project);
     const all = await query({ project, query: params.query, since: params.since, until: params.until });
     const visible = params.include_retired ? all : all.filter((d) => !d.retirement);
     const offset = params.offset ?? 0;

@@ -149,6 +149,8 @@ vi.mock("../../../src/services/gitmem-dir.js", () => ({
   getGitmemPath: (filename: string) => `/tmp/.gitmem/${filename}`,
   getGitmemDir: () => "/tmp/.gitmem",
   getSessionPath: (sid: string, filename: string) => `/tmp/.gitmem/sessions/${sid}/${filename}`,
+  getConfigProject: () => null,
+  sameDirectory: () => false,
 }));
 
 vi.mock("../../../src/services/active-sessions.js", () => ({

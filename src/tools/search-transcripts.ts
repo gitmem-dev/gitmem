@@ -11,6 +11,7 @@
 import { embed } from "../services/embedding.js";
 import { Timer, buildPerformanceData } from "../services/metrics.js";
 import { getProject } from "../services/session-state.js";
+import { configuredProject } from "../services/project.js";
 import { getProConfig } from "../services/license.js";
 import type { Project, PerformanceData, PerformanceBreakdown } from "../types/index.js";
 
@@ -102,7 +103,9 @@ export async function searchTranscripts(
 
   const matchCount = params.match_count ?? 10;
   const similarityThreshold = params.similarity_threshold ?? 0.3;
-  const project = params.project || getProject() || null;
+  // When nothing names a project, this tool searches all of them.
+  const configured = configuredProject();
+  const project = params.project || getProject() || (configured.source === "none" ? null : configured.project);
 
   try {
     // 1. Generate embedding for query

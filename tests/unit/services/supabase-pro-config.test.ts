@@ -26,6 +26,8 @@ const CONFIG_PATH = join(TEST_DIR, "config.json");
 vi.mock("../../../src/services/gitmem-dir.js", () => ({
   getGitmemDir: () => TEST_DIR,
   getInstallId: () => "test-install-id",
+  getConfigProject: () => null,
+  sameDirectory: () => false,
 }));
 
 // `check --full` creates a CacheService on a fixed /tmp path; a stand-in keeps

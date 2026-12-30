@@ -14,7 +14,7 @@
 
 import { randomUUID as uuidv4 } from "crypto";
 import { getTableName } from "../services/tier.js";
-import { getThreads, getCurrentSession, getProject } from "../services/session-state.js";
+import { getThreads, getCurrentSession } from "../services/session-state.js";
 import {
   resolveThread as resolveThreadInList,
   findThreadById,
@@ -243,7 +243,7 @@ export async function resolveThread(
       text: resolved.text,
       resolution_note: params.resolution_note,
       session_id: sessionId,
-      project: "default",
+      project: scope.project,
       agent: getAgentIdentity(),
     })
   );
@@ -256,7 +256,7 @@ export async function resolveThread(
         text: cascaded.text,
         resolution_note: cascaded.resolution_note,
         session_id: sessionId,
-        project: "default",
+        project: scope.project,
         agent: getAgentIdentity(),
       })
     );

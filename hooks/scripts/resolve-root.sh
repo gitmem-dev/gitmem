@@ -25,6 +25,7 @@
 #   gitmem_hook_client_pid    that client's pid
 #   gitmem_pid_alive          whether a pid is running (no `ps` needed)
 #   gitmem_json_escape        escape a string for a JSON string literal
+#   gitmem_project            the project GITMEM_PROJECT or the repo names
 # ============================================================================
 
 if [ -n "${GITMEM_DIR:-}" ]; then
@@ -182,4 +183,35 @@ gitmem_own_session_ids() {
 
 gitmem_json_escape() {
     printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+# The "project" in one config file, or nothing. The file is passed as an
+# argument, never spliced into code.
+_gitmem_config_project() {
+    if command -v jq &>/dev/null; then
+        jq -r '.project | strings' "$1" 2>/dev/null || true
+    elif command -v node &>/dev/null; then
+        node -e 'try{const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).project;if(typeof p==="string")process.stdout.write(p)}catch(e){}' "$1" 2>/dev/null || true
+    fi
+}
+
+# One trimmed line without control characters: the name goes into an instruction.
+_gitmem_clean_name() {
+    printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '\000-\037\177' | sed -e 's/^ *//' -e 's/ *$//' | cut -c1-200
+}
+
+# GIT-144: the first two steps of src/services/project.ts, in the same order.
+# GITMEM_PROJECT, then the nearest .gitmem/config.json that names a project,
+# from the current directory up to the repository root. The home directory is
+# not looked at: its .gitmem is the store. Prints nothing when neither names one.
+gitmem_project() {
+    local name dir="$PWD"
+    name=$(_gitmem_clean_name "${GITMEM_PROJECT:-}")
+    while [ -z "$name" ] && ! [ "$dir" -ef "$HOME" ]; do
+        [ -f "$dir/.gitmem/config.json" ] && name=$(_gitmem_clean_name "$(_gitmem_config_project "$dir/.gitmem/config.json")")
+        # .git is a file in a worktree or submodule.
+        [ -e "$dir/.git" ] || [ "$dir" = "/" ] && break
+        dir=$(dirname "$dir")
+    done
+    printf '%s' "$name"
 }

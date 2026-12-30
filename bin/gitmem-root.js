@@ -13,7 +13,8 @@
  * scripts (committed settings refer to them by relative path).
  */
 
-import { join, sep } from "path";
+import { existsSync, readFileSync, realpathSync } from "fs";
+import { basename, dirname, join, sep } from "path";
 import { homedir } from "os";
 
 /** The root the server reads. */
@@ -31,4 +32,58 @@ export function repoGitmemDir(cwd = process.cwd()) {
 export function displayPath(p) {
   const home = homedir();
   return p === home || p.startsWith(home + sep) ? "~" + p.slice(home.length) : p;
+}
+
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf-8"));
+  } catch {
+    return null;
+  }
+}
+
+function isHome(dir) {
+  try {
+    return realpathSync(dir) === realpathSync(homedir());
+  } catch {
+    return dir === homedir();
+  }
+}
+
+/**
+ * GIT-144: the project already named for this folder, by GITMEM_PROJECT, the
+ * repo or the store. Same order as src/services/project.ts.
+ */
+export function namedProject(cwd = process.cwd()) {
+  const env = process.env.GITMEM_PROJECT?.trim();
+  if (env) return env;
+  for (let dir = cwd; !isHome(dir); dir = dirname(dir)) {
+    const name = readJson(join(dir, ".gitmem", "config.json"))?.project;
+    if (typeof name === "string" && name.trim()) return name.trim();
+    if (dirname(dir) === dir || existsSync(join(dir, ".git"))) break;
+  }
+  return readJson(join(storeRoot(), "config.json"))?.project || null;
+}
+
+/**
+ * GIT-144: a project name for a repo that has none, from its folder; or null
+ * when that could hide records already saved under "default".
+ *
+ * Threads are not looked at: on the free tier they show in every project. A
+ * Pro store cannot be asked from here, so it always counts as holding records.
+ */
+export function suggestProjectName(cwd, starterIds) {
+  const store = storeRoot();
+  const config = readJson(join(store, "config.json")) || {};
+  const proVariables = ["SUPABASE_URL", "SUPABASE_URL_FILE", "GITMEM_API_KEY", "GITMEM_API_KEY_FILE"];
+  if (proVariables.some((name) => process.env[name]) || config.supabase_url || config.api_key) return null;
+  if (isHome(cwd) || dirname(cwd) === cwd) return null;
+  for (const file of ["learnings.json", "decisions.json", "sessions.json"]) {
+    const path = join(store, file);
+    if (!existsSync(path)) continue;
+    const records = readJson(path);
+    if (!Array.isArray(records)) return null;
+    if (records.some((r) => (r?.project || "default") === "default" && !starterIds.has(r?.id))) return null;
+  }
+  return basename(cwd).replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/g, "") || null;
 }

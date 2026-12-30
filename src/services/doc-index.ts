@@ -11,6 +11,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { randomUUID as uuidv4 } from "crypto";
+import { withLockSync } from "./file-lock.js";
 import { getGitmemDir } from "./gitmem-dir.js";
 import { bm25Search, type BM25Document } from "./bm25.js";
 import { embed as generateEmbedding, isEmbeddingAvailable } from "./embedding.js";
@@ -102,6 +103,12 @@ function writeLocalIndex(chunks: IndexedDocChunk[]): void {
   fs.writeFileSync(indexPath, json, "utf-8");
 }
 
+/** Hold this while reading the index in order to write it back. */
+function withIndexLock<T>(fn: () => T): T {
+  fs.mkdirSync(getGitmemDir(), { recursive: true });
+  return withLockSync(`${getIndexPath()}.lock`, fn);
+}
+
 // --- In-Memory Vector Index ---
 
 interface VectorEntry {
@@ -145,16 +152,8 @@ export async function indexChunks(
   let embedded = 0;
   let errors = 0;
 
-  // Read existing index
-  const existing = readLocalIndex();
-
   // Build set of file paths being re-indexed
   const reindexedPaths = new Set(chunks.map((c) => `${project}:${c.file_path}`));
-
-  // Remove old chunks for files being re-indexed
-  const kept = existing.filter(
-    (c) => !reindexedPaths.has(`${c.project}:${c.file_path}`)
-  );
 
   // Create new indexed chunks
   const newChunks: IndexedDocChunk[] = [];
@@ -214,9 +213,17 @@ export async function indexChunks(
     }
   }
 
-  // Merge and write
-  const merged = [...kept, ...newChunks];
-  writeLocalIndex(merged);
+  // Merge and write. The index is read only now: embedding can take minutes, and
+  // another process may have changed the file since (GIT-140).
+  const merged = withIndexLock(() => {
+    // Remove old chunks for files being re-indexed
+    const kept = readLocalIndex().filter(
+      (c) => !reindexedPaths.has(`${c.project}:${c.file_path}`)
+    );
+    const all = [...kept, ...newChunks];
+    writeLocalIndex(all);
+    return all;
+  });
 
   // Update in-memory vector index
   rebuildVectorIndex(merged);
@@ -441,15 +448,17 @@ export function initDocVectorIndex(): void {
  * Clear the doc index for a project (or all)
  */
 export function clearDocIndex(project?: string): number {
-  const existing = readLocalIndex();
-  if (!project) {
-    writeLocalIndex([]);
-    vectorIndex = [];
-    return existing.length;
-  }
+  return withIndexLock(() => {
+    const existing = readLocalIndex();
+    if (!project) {
+      writeLocalIndex([]);
+      vectorIndex = [];
+      return existing.length;
+    }
 
-  const kept = existing.filter((c) => c.project !== project);
-  writeLocalIndex(kept);
-  rebuildVectorIndex(kept);
-  return existing.length - kept.length;
+    const kept = existing.filter((c) => c.project !== project);
+    writeLocalIndex(kept);
+    rebuildVectorIndex(kept);
+    return existing.length - kept.length;
+  });
 }

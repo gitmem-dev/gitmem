@@ -6,6 +6,7 @@
  */
 
 import { createRequire } from "module";
+import { configuredProject, resolveProject } from "./services/project.js";
 const require = createRequire(import.meta.url);
 const pkg = require("../package.json") as { version: string };
 
@@ -72,7 +73,6 @@ import {
 import { checkWritePathWithTimeout, getLastWritePathVerdict, formatWritePathLine } from "./services/write-health.js";
 import { getEffectTracker } from "./services/effect-tracker.js";
 import { brand, displayFooter, quietDescription } from "./services/display-protocol.js";
-import { getProject } from "./services/session-state.js";
 import { checkEnforcement } from "./services/enforcement.js";
 import {
   getTier,
@@ -419,17 +419,17 @@ export function createServer(): Server {
         // Cache management tools
         case "gitmem-cache-status":
         case "gm-cache-s":
-          result = getCacheStatus((toolArgs.project as Project) || getProject() as Project || "default");
+          result = getCacheStatus(resolveProject(toolArgs.project as Project));
           break;
 
         case "gitmem-cache-health":
         case "gm-cache-h":
-          result = await checkCacheHealth((toolArgs.project as Project) || getProject() as Project || "default");
+          result = await checkCacheHealth(resolveProject(toolArgs.project as Project));
           break;
 
         case "gitmem-cache-flush":
         case "gm-cache-f":
-          result = await flushCache((toolArgs.project as Project) || getProject() as Project || "default");
+          result = await flushCache(resolveProject(toolArgs.project as Project));
           break;
 
         // Doc indexing and search
@@ -563,7 +563,7 @@ export async function runServer(): Promise<void> {
     // Pro/Dev: Initialize local vector search in background (non-blocking)
     // This loads scars with embeddings directly from Supabase REST API
     console.error("[gitmem] Starting background cache initialization...");
-    const warmupProject = process.env.GITMEM_DEFAULT_PROJECT || "default";
+    const warmupProject = configuredProject().project;
     startBackgroundInit(warmupProject);
 
     console.error("[gitmem] Server ready | Cache loading in background");

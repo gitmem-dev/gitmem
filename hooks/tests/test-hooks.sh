@@ -137,7 +137,7 @@ setup_state() {
     mkdir -p "$STATE_DIR"
     echo "$tool_count" > "$STATE_DIR/tool_call_count"
     echo $(($(date +%s) - start_offset)) > "$STATE_DIR/start_time"
-    rm -f "$STATE_DIR/stop_hook_active"
+    rm -f "$STATE_DIR/close_reminded"
 }
 
 # ============================================================================
@@ -259,17 +259,24 @@ rm -rf "$STATE_ROOT"
 echo ""
 echo -e "${YELLOW}=== Stop Hook (Session Close Check) ===${NC}"
 
+# GIT-68: the reminder is one systemMessage, which the client shows the human.
+# Any other field would keep the agent going: decision, reason, additionalContext.
+is_reminder() {
+    echo "$1" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
+        const o=JSON.parse(d); process.exit(Object.keys(o).join()==="systemMessage" && o.systemMessage.includes("\"closing\"") ? 0 : 1)})' 2>/dev/null
+}
+
 # Test 2.1: No session, no work → allows stop
 setup_state 0 0
 remove_session_registry
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
-if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
-    pass "No session, no work → allows stop (exit 0, no block)"
+if [ $EXIT_CODE -eq 0 ] && [ -z "$OUTPUT" ]; then
+    pass "No session, no work → allows stop (exit 0, no output)"
 else
     fail "No session, no work → allows stop" \
-         "exit 0, no block output" \
+         "exit 0, no output" \
          "exit=$EXIT_CODE, output=$OUTPUT"
 fi
 
@@ -279,37 +286,37 @@ create_session_registry "test-session"
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
-if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
+if [ $EXIT_CODE -eq 0 ] && [ -z "$OUTPUT" ]; then
     pass "session_start + <5 calls + <5 min → allows stop (BUG FIX)"
 else
     fail "session_start + <5 calls + <5 min → allows stop (BUG FIX)" \
-         "exit 0, no block" \
+         "exit 0, no output" \
          "exit=$EXIT_CODE, output=$OUTPUT"
 fi
 
-# Test 2.3: session_start called, >5 tool calls → blocks
+# Test 2.3: session_start called, >5 tool calls → reminds
 setup_state 10 60  # 10 tool calls, 60 seconds ago
 create_session_registry "test-session"
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 
-if echo "$OUTPUT" | grep -q "block"; then
-    pass "session_start + >5 calls → blocks (requires session_close)"
+if is_reminder "$OUTPUT"; then
+    pass "session_start + >5 calls → reminds the human, blocks nothing"
 else
-    fail "session_start + >5 calls → blocks" \
-         "Output contains 'block'" \
+    fail "session_start + >5 calls → reminds the human" \
+         "only a systemMessage" \
          "$OUTPUT"
 fi
 
-# Test 2.4: session_start called, >5 min → blocks
+# Test 2.4: session_start called, >5 min → reminds
 setup_state 2 600  # 2 tool calls, 600 seconds (10 min) ago
 create_session_registry "test-session"
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 
-if echo "$OUTPUT" | grep -q "block"; then
-    pass "session_start + >5 min → blocks (requires session_close)"
+if is_reminder "$OUTPUT"; then
+    pass "session_start + >5 min → reminds the human, blocks nothing"
 else
-    fail "session_start + >5 min → blocks" \
-         "Output contains 'block'" \
+    fail "session_start + >5 min → reminds the human" \
+         "only a systemMessage" \
          "$OUTPUT"
 fi
 
@@ -319,28 +326,28 @@ remove_session_registry
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
-if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
+if [ $EXIT_CODE -eq 0 ] && [ -z "$OUTPUT" ]; then
     pass "Session closed (registry removed) → allows stop"
 else
     fail "Session closed → allows stop" \
-         "exit 0, no block" \
+         "exit 0, no output" \
          "exit=$EXIT_CODE, output=$OUTPUT"
 fi
 
-# Test 2.6: Infinite loop guard — second stop attempt passes through
+# Test 2.6: once per chat — the second stop is silent
 setup_state 10 60
 create_session_registry "test-session"
-# First stop — should block
+# First stop — reminds
 echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null > /dev/null
-# Second stop — should pass through (guard active)
+# Second stop — silent
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
-if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
-    pass "Infinite loop guard → second stop always passes"
+if [ $EXIT_CODE -eq 0 ] && [ -z "$OUTPUT" ]; then
+    pass "Once per chat → the second stop is silent"
 else
-    fail "Infinite loop guard → second stop passes" \
-         "exit 0, no block on second attempt" \
+    fail "Once per chat → the second stop is silent" \
+         "exit 0, no output the second time" \
          "exit=$EXIT_CODE, output=$OUTPUT"
 fi
 
@@ -350,11 +357,11 @@ remove_session_registry
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
-if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
+if [ $EXIT_CODE -eq 0 ] && [ -z "$OUTPUT" ]; then
     pass "No state dir, no session → allows stop"
 else
     fail "No state dir → allows stop" \
-         "exit 0, no block" \
+         "exit 0, no output" \
          "exit=$EXIT_CODE, output=$OUTPUT"
 fi
 
@@ -365,11 +372,11 @@ remove_session_registry
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
-if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
+if [ $EXIT_CODE -eq 0 ] && [ -z "$OUTPUT" ]; then
     pass ">5 calls but no session_start → allows stop (nothing to close)"
 else
     fail ">5 calls but no session_start → allows stop" \
-         "exit 0, no block" \
+         "exit 0, no output" \
          "exit=$EXIT_CODE, output=$OUTPUT"
 fi
 
@@ -381,11 +388,11 @@ create_session_registry "test-session"
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
 EXIT_CODE=$?
 
-if [ $EXIT_CODE -eq 0 ] && ! echo "$OUTPUT" | grep -q "block"; then
+if [ $EXIT_CODE -eq 0 ] && [ -z "$OUTPUT" ]; then
     pass "No state dir + active session → allows stop (no tracking data)"
 else
     fail "No state dir + active session → allows stop" \
-         "exit 0, no block (graceful degradation)" \
+         "exit 0, no output (graceful degradation)" \
          "exit=$EXIT_CODE, output=$OUTPUT"
 fi
 
@@ -718,30 +725,17 @@ setup_state 10 60
 create_session_registry "test-session"
 echo '{"sessions":[]}' > "$R_CWD/.gitmem/active-sessions.json"
 OUTPUT=$( cd "$R_CWD" && echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null )
-echo "$OUTPUT" | grep -q '"decision": "block"' && pass "Stop hook reads GITMEM_DIR from an unrelated cwd (decoy cwd/.gitmem ignored)" \
-    || fail "Stop hook cwd independence" "block" "$OUTPUT"
+is_reminder "$OUTPUT" && pass "Stop hook reads GITMEM_DIR from an unrelated cwd (decoy cwd/.gitmem ignored)" \
+    || fail "Stop hook cwd independence" "a reminder" "$OUTPUT"
 
-# GIT-137: the Stop hook asks for one session_close call and names no file.
-echo "$OUTPUT" | grep -qF "CALL session_close ONCE" && ! echo "$OUTPUT" | grep -qF "closing-payload" \
-    && pass "Stop hook text asks for one session_close call, no payload file" \
-    || fail "Stop hook one call" "CALL session_close ONCE, no closing-payload" "$OUTPUT"
-# GIT-122: the agent has to name its own session.
-echo "$OUTPUT" | grep -qF 'session_id (YOUR session id from session_start)' \
-    && pass "Stop hook text tells the agent to pass its own session_id" \
-    || fail "Stop hook session_id instruction" 'session_id (YOUR session id' "$OUTPUT"
-echo "$OUTPUT" | (command -v node >/dev/null && node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{JSON.parse(d)})' 2>/dev/null) \
-    && pass "Stop hook output is valid JSON" \
-    || fail "Stop hook JSON" "parseable JSON" "$OUTPUT"
-
-# A store path with a quote in it still blocks, with valid JSON.
+# A store path with a quote in it still reminds, with valid JSON.
 Q_DIR="$TMPDIR/q\"uote/.gitmem"; mkdir -p "$Q_DIR"
 echo '{"sessions":[{"session_id":"q"}]}' > "$Q_DIR/active-sessions.json"
 setup_state 10 60
 mkdir -p "$Q_DIR/hook-state"; cp -R "$STATE_DIR" "$Q_DIR/hook-state/"
 OUTPUT=$( echo "$IN" | GITMEM_DIR="$Q_DIR" bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null )
-echo "$OUTPUT" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{if(JSON.parse(d).decision!=="block")process.exit(1)})' 2>/dev/null \
-    && pass "store path with a quote: still blocks, valid JSON" \
-    || fail "store path with a quote" "valid JSON, decision block" "$OUTPUT"
+is_reminder "$OUTPUT" && pass "store path with a quote: still reminds, valid JSON" \
+    || fail "store path with a quote" "a reminder" "$OUTPUT"
 
 # Registry entries whose pid is dead on this host are skipped.
 DEAD_PID=99999999
@@ -750,14 +744,14 @@ HOST=$(hostname)
 setup_state 10 60
 echo "{\"sessions\":[{\"session_id\":\"dead-one\",\"pid\":$DEAD_PID,\"hostname\":\"$HOST\",\"started_at\":\"2026-09-21T00:00:00Z\"}]}" > "$GITMEM_DIR/active-sessions.json"
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
-! echo "$OUTPUT" | grep -q "block" && pass "Stop hook ignores a registry entry whose server pid is dead" \
-    || fail "dead pid skipped (Stop)" "no block" "$OUTPUT"
+[ -z "$OUTPUT" ] && pass "Stop hook ignores a registry entry whose server pid is dead" \
+    || fail "dead pid skipped (Stop)" "no output" "$OUTPUT"
 
 setup_state 10 60
 echo "{\"sessions\":[{\"session_id\":\"dead-one\",\"pid\":$DEAD_PID,\"hostname\":\"other-host-$HOST\",\"started_at\":\"2026-09-21T00:00:00Z\"}]}" > "$GITMEM_DIR/active-sessions.json"
 OUTPUT=$(echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null)
-echo "$OUTPUT" | grep -q "block" && pass "an entry from another host is kept (its pid cannot be checked here)" \
-    || fail "other-host entry kept" "block" "$OUTPUT"
+is_reminder "$OUTPUT" && pass "an entry from another host is kept (its pid cannot be checked here)" \
+    || fail "other-host entry kept" "a reminder" "$OUTPUT"
 
 # recall-check uses the newest LIVE session, not sessions[0].
 remove_session_registry

@@ -1,16 +1,20 @@
 #!/bin/bash
 # GitMem Hooks Plugin — Stop Hook (Session Close Check)
-# Ensures session_close is called before the session ends.
+# Reminds the human, once per chat, that the gitmem session is still open.
+#
+# GIT-68: Stop runs after every turn, not when the work ends, and only the human
+# knows which turn was the last. So this speaks to them through systemMessage.
+# Anything addressed to the agent here (decision, reason, additionalContext)
+# makes it carry on, and agents took it as an order to close mid-work.
 #
 # Logic:
-# 1. Check if session is meaningful (registry has entries, or >5 tool calls, or >5 min)
-# 2. If session was closed properly (registry empty) → allow stop
-# 3. If meaningful but not closed → block with reminder
-# 4. Infinite loop guard: if stop_hook_active flag set → always allow
-# 5. Trivial sessions skip enforcement
+# 1. Already reminded in this chat → silent
+# 2. Trivial so far (<= 5 tool calls and <= 5 min) → silent
+# 3. gitmem session still open → remind
+# 4. Closed, or never started → clean up, silent
 #
 # Input: JSON via stdin (hook event data)
-# Output: JSON with decision: "block" and message if enforcement triggered
+# Output: JSON with systemMessage, or nothing
 
 set -e
 
@@ -18,7 +22,7 @@ set -e
 HOOK_INPUT=$(cat -)
 
 # ============================================================================
-# Infinite loop guard
+# Once per chat
 # ============================================================================
 
 # GIT-99: resolve .gitmem the way the server does, not from cwd.
@@ -26,11 +30,10 @@ HOOK_INPUT=$(cat -)
 . "$(dirname "${BASH_SOURCE[0]}")/hook-state.sh"
 STATE_DIR=$(gitmem_state_dir "$HOOK_INPUT")
 
-# GIT-138: with no session id there is nothing to go by, so do not enforce.
+# GIT-138: with no session id there is nothing to go by, so stay silent.
 [ -n "$STATE_DIR" ] || exit 0
 
-if [ -f "$STATE_DIR/stop_hook_active" ]; then
-    # Already fired once and blocked — don't block again
+if [ -f "$STATE_DIR/close_reminded" ]; then
     exit 0
 fi
 
@@ -47,7 +50,7 @@ SESSION_STARTED=false
 
 # Without state dir, we have no tracking data — can't determine meaningfulness.
 # This happens when the SessionStart hook didn't fire (plugin hooks issue).
-# Don't block with bogus defaults — skip enforcement gracefully.
+# Don't remind on bogus defaults.
 if [ ! -d "$STATE_DIR" ]; then
     if [ "$SESSION_STARTED" = "true" ]; then
         # Session exists but no tracking — create state dir NOW so future
@@ -80,7 +83,7 @@ if [ -f "$STATE_DIR/start_time" ]; then
 fi
 
 # ============================================================================
-# Trivial session → skip enforcement
+# Trivial session → silent
 # ============================================================================
 
 if [ "$IS_MEANINGFUL" != "true" ]; then
@@ -93,17 +96,11 @@ fi
 
 if [ "$SESSION_STARTED" = "true" ]; then
     # Registry still has entries → session not closed
-    # Set guard flag to prevent infinite blocking
     gitmem_open_state "$STATE_DIR" || exit 0
-    touch "$STATE_DIR/stop_hook_active"
+    touch "$STATE_DIR/close_reminded"
 
-    # GIT-137: same questions and field names as src/constants/closing-questions.ts
-    # and the init templates; tests/unit/closing-instructions.test.ts compares them.
     cat <<'HOOKJSON'
-{
-  "decision": "block",
-  "reason": "GITMEM SESSION STILL OPEN — Run the standard closing ceremony:\n\n1. YOU (the agent) ANSWER these 9 reflection questions based on the session. Q1 to Q5 each need an answer ('nothing' is fine):\n   - Q1 what_broke: What broke that you didn't expect?\n   - Q2 what_took_longer: What took longer than it should have?\n   - Q3 do_differently: What would you do differently next time?\n   - Q4 what_worked: What pattern or approach worked well?\n   - Q5 wrong_assumption: What assumption was wrong?\n   - Q6 scars_applied: Which scars did you apply?\n   - Q7 institutional_memory_items: What should be captured as institutional memory?\n   - Q8 collaborative_dynamic: How did the human prefer to work this session?\n   - Q9 rapport_notes: What collaborative dynamic worked or didn't?\n\n2. SHOW the human a 3-4 line summary and ASK: 'Anything to add before I close this session?' WAIT for their response.\n\n3. CALL session_close ONCE with these parameters (there is no file to write): session_id (YOUR session id from session_start), close_type: 'standard', closing_reflection (an object with the 9 fields above), human_corrections (what the human added, or 'none'), and open_threads, decisions and learnings_created if there are any.\n\nFor trivial sessions (< 30min, exploratory only), use close_type: 'quick' instead — no questions needed."
-}
+{"systemMessage": "gitmem: this session is still open. When you are finished, say \"closing\" and your agent will save what it learned."}
 HOOKJSON
     exit 0
 fi

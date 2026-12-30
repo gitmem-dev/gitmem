@@ -32,7 +32,7 @@ GitMem writes to the local filesystem for session state, caching, and free-tier 
 |       +-- start_time            # Session start timestamp
 |       +-- tool_call_count       # Recall nag counter
 |       +-- last_nag_time         # Last recall reminder time
-|       +-- stop_hook_active      # Lock file (re-entrancy guard)
+|       +-- close_reminded        # Set once the close reminder was shown
 |       +-- audit.jsonl           # Hook execution log
 +-- sessions/
     +-- <session-uuid>/

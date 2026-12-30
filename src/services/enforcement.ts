@@ -46,15 +46,14 @@ const SESSION_REQUIRED_TOOLS = new Set([
   "save_transcript", "gitmem-st",
 ]);
 
-/**
- * Tools that represent "consequential actions" — the agent is creating
- * or modifying state. These should ideally happen after recall + confirm.
- */
+/** Tools that write to memory. Recalled scars should be confirmed before them. */
 const CONSEQUENTIAL_TOOLS = new Set([
   "create_learning", "gitmem-cl", "gm-scar",
   "create_decision", "gitmem-cd",
   "session_close", "gitmem-sc", "gm-close",
 ]);
+
+const CLOSE_TOOLS = new Set(["session_close", "gitmem-sc", "gm-close"]);
 
 /**
  * Tools that are always safe — no enforcement checks needed.
@@ -130,9 +129,12 @@ export function checkEnforcement(toolName: string): EnforcementResult {
     };
   }
 
-  // Check 3: No recall before consequential action
+  // Check 3: The session ends without a recall. Not on create_learning or
+  // create_decision: writing something down is no risk, and a warning there
+  // taught agents to ignore warnings (GIT-68). Kept here for clients without
+  // hooks, which hear about recall nowhere else.
   // Uses recallCalled boolean to avoid false positives when recall returns 0 scars
-  if (CONSEQUENTIAL_TOOLS.has(toolName) && !isRecallCalled()) {
+  if (CLOSE_TOOLS.has(toolName) && !isRecallCalled()) {
     return {
       warning: [
         "--- gitmem enforcement ---",

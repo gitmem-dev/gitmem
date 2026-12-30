@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The close reminder now goes to you, not to your agent.** It told the agent to run the closing questions, so agents
+  closed sessions nobody had asked to close. You now see one line, once per chat: say "closing" when you are finished.
+  Your agent is told nothing and no longer gets an extra turn for it. **Run `npx gitmem-mcp init` again in each repo:** the hook
+  scripts there are copies. (GIT-68)
+- **No more "No recall() was run" warning when an agent saves a learning or a decision.** Writing something down is not
+  a risky action. `session_close` still gives it, and so do the hooks before pushes and deploys. (GIT-68)
+- **Dismissing a scar that does not apply takes 20 characters instead of 50.** `APPLYING` and `REFUTED` still need 50.
+  (GIT-68)
+
 ## [1.13.0] - 2026-12-29
 
 Update the package and restart your editor. Nothing to change on the database, on any version since 1.8.0.

@@ -12,7 +12,7 @@
  *
  * Each recalled scar must be addressed with:
  *   APPLYING  — Scar is relevant, past-tense evidence with artifact reference
- *   N_A       — Scar doesn't apply, scenario comparison required
+ *   N_A       — Scar doesn't apply, a short reason is enough
  *   REFUTED   — Overriding scar, risk acknowledgment required
  */
 
@@ -36,8 +36,9 @@ import type {
   PerformanceData,
 } from "../types/index.js";
 
-// Minimum evidence length per decision type
-const MIN_EVIDENCE_LENGTH = 50;
+// Minimum evidence length per decision type. N_A is the common answer and
+// claims nothing was done, so a few words are enough (GIT-68).
+const MIN_EVIDENCE_LENGTH: Record<ConfirmationDecision, number> = { APPLYING: 50, REFUTED: 50, N_A: 20 };
 
 // Future-tense patterns — APPLYING must use past tense
 // Only catch first-person forward-looking language, not third-person "will"
@@ -54,8 +55,9 @@ function validateConfirmation(
   const { decision, evidence } = confirmation;
 
   // Check evidence length
-  if (!evidence || evidence.trim().length < MIN_EVIDENCE_LENGTH) {
-    return `${scar.scar_title}: Evidence too short (${evidence?.trim().length || 0} chars, minimum ${MIN_EVIDENCE_LENGTH}). Provide substantive ${decision === "APPLYING" ? "past-tense evidence with artifact" : decision === "N_A" ? "scenario comparison" : "risk acknowledgment"}.`;
+  const minLength = MIN_EVIDENCE_LENGTH[decision] ?? 0; // an unknown decision is reported below
+  if (!evidence || evidence.trim().length < minLength) {
+    return `${scar.scar_title}: Evidence too short (${evidence?.trim().length || 0} chars, minimum ${minLength}). Provide substantive ${decision === "APPLYING" ? "past-tense evidence with artifact" : decision === "N_A" ? "reason it does not apply" : "risk acknowledgment"}.`;
   }
 
   // Decision-specific validation
@@ -68,8 +70,7 @@ function validateConfirmation(
       break;
 
     case "N_A":
-      // Must explain why the scar doesn't apply (scenario comparison)
-      // No strict pattern check — just length is enough
+      // No pattern check: a reason of the minimum length is enough
       break;
 
     case "REFUTED":

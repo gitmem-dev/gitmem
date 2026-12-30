@@ -334,4 +334,20 @@ describe("confirm_scars: evidence length validation", () => {
     expect(result.valid).toBe(false);
     expect(result.errors[0]).toContain("Evidence too short");
   });
+
+  // GIT-68: an irrelevant scar takes a few words to dismiss; the other two still need evidence.
+  const twentyFour = "Docs only, nothing ships"; // 24 characters
+  it.each([
+    ["N_A", twentyFour, true],
+    ["N_A", "Not relevant here", false], // 17
+    ["N_A", `   ${"x".repeat(19)}   `, false],
+    ["APPLYING", twentyFour, false],
+    ["REFUTED", "I accept the risk today", false],
+  ] as const)("%s with %j is accepted: %s", async (decision, evidence, ok) => {
+    mockState.__setSurfacedScars([makeScar("scar-1", "Test scar")]);
+    const result = await confirmScars({ confirmations: [{ scar_id: "scar-1", decision, evidence }] });
+    expect(result.valid).toBe(ok);
+    if (ok) expect(result.confirmations[0].evidence).toBe(evidence);
+    else expect(result.errors[0]).toContain(`minimum ${decision === "N_A" ? 20 : 50}`);
+  });
 });

@@ -419,48 +419,6 @@ describe("an inline close is not disturbed by an old file at the root (GIT-137)"
   });
 });
 
-describe("the Stop hook's instruction and the server's reader agree (GIT-122)", () => {
-  const HOOK = path.join(__dirname, "../../../hooks/scripts/session-close-check.sh");
-
-  it("following the hook's instruction with two live sessions closes the right one", async () => {
-    store.rows[A] = open(A);
-    store.rows[B] = open(B);
-    live.list = () => [{ session_id: A }, { session_id: B }];
-    fs.writeFileSync(path.join(root.dir, "active-sessions.json"), JSON.stringify({ sessions: [{ session_id: A }, { session_id: B }] }));
-
-    const hookSession = `git122-${process.pid}`;
-    const state = path.join(root.dir, "hook-state", hookSession);
-    fs.mkdirSync(state, { recursive: true });
-    fs.writeFileSync(path.join(state, "tool_call_count"), "10");
-    fs.writeFileSync(path.join(state, "start_time"), String(Math.floor(Date.now() / 1000) - 600));
-    let reason: string;
-    try {
-      const out = execFileSync("bash", [HOOK], {
-        input: JSON.stringify({ session_id: hookSession }),
-        env: { PATH: process.env.PATH!, HOME: root.dir, GITMEM_DIR: root.dir },
-      }).toString();
-      reason = JSON.parse(out).reason;
-    } finally {
-      fs.rmSync(state, { recursive: true, force: true });
-    }
-
-    // What the hook tells the agent to do, done literally (GIT-137): one call,
-    // its own session id, every field the hook lists, no file.
-    expect(reason).toContain("session_id (YOUR session id from session_start)");
-    const fields = [...reason.matchAll(/- Q\d (\w+): /g)].map((m) => m[1]);
-    expect(fields).toHaveLength(9);
-    const answers = Object.fromEntries(fields.map((f) => [f, f === "scars_applied" ? [] : `hook-instructed ${f}`]));
-    const result = await sessionClose({
-      session_id: A, close_type: "standard", human_corrections: "none",
-      closing_reflection: answers as unknown as ReturnType<typeof reflection>,
-    });
-
-    expect(written()).toEqual([A]);
-    expect(JSON.stringify(store.upserts[0])).toContain("hook-instructed");
-    expect(result.success).toBe(true);
-  });
-});
-
 describe("gitmem_session_id alias (GIT-122)", () => {
   // The remote-devices bridge drops a parameter named `session_id`; the alias carries the same id.
   it("alias alone closes that session, even when the process is bound to another", async () => {

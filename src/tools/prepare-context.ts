@@ -21,6 +21,7 @@ import { localScarSearch, isLocalSearchReady } from "../services/local-vector-se
 import { getProject } from "../services/session-state.js";
 import { hasSupabase, getTableName } from "../services/tier.js";
 import { getStorage } from "../services/storage.js";
+import { recallExcludesStarters } from "../services/config.js";
 import {
   Timer,
   recordMetrics,
@@ -286,7 +287,7 @@ export async function prepareContext(
   if (!hasSupabase()) {
     try {
       const storage = getStorage();
-      const rawResults = await storage.search(plan, matchCount);
+      const rawResults = await storage.search(plan, matchCount, { onTopic: true, excludeStarters: recallExcludesStarters() });
 
       const scars: RawScarRecord[] = rawResults.map((r) => ({
         id: r.id,

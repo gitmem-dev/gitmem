@@ -9,6 +9,7 @@
  * - GITMEM_CACHE_TTL_MINUTES: Minutes between checks for changes in the store, 1 to 10080 (default: 15)
  * - GITMEM_STALE_CHECK: "false" turns those checks off (default: "true")
  * - GITMEM_RECALL_WINS: "false" leaves wins out of recall and automatic context (default: "true")
+ * - GITMEM_RECALL_STARTERS: "false" leaves the starter scars out of the same (default: "true")
  * - SUPABASE_URL: Supabase project URL
  *
  *
@@ -115,6 +116,14 @@ function readCacheTtlMinutes(): number {
 export function recallExcludedTypes(includeWins?: boolean): string[] {
   const include = includeWins ?? (process.env.GITMEM_RECALL_WINS || "").trim().toLowerCase() !== "false";
   return include ? [] : ["win"];
+}
+
+/**
+ * Whether recall leaves out the starter scars `init --starters` adds: when
+ * GITMEM_RECALL_STARTERS=false or the caller says so. search and log still show them.
+ */
+export function recallExcludesStarters(includeStarters?: boolean): boolean {
+  return !(includeStarters ?? (process.env.GITMEM_RECALL_STARTERS || "").trim().toLowerCase() !== "false");
 }
 
 /**

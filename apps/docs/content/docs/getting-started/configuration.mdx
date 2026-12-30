@@ -18,6 +18,8 @@ GitMem works out of the box with zero configuration on the free tier. For Pro ti
 | `GITMEM_CACHE_TTL_MINUTES` | `15` | Pro only. Minutes between checks for learnings saved by other sessions, from 1 to 10080. A check that finds no change costs one small request |
 | `GITMEM_STALE_CHECK` | `true` | Pro only. Set to `false` to turn those checks off. A running server then sees other sessions' learnings only after a restart or a `gitmem-cache-flush` |
 | `GITMEM_RECALL_WINS` | `true` | Set to `false` to leave wins out of `recall`, and on Pro out of the context the prompt hook adds. `search` and `log` still show them, and `include_wins` on a `recall` call overrides this |
+| `GITMEM_RECALL_STARTERS` | `true` | Set to `false` to leave the general starter scars out of `recall` and automatic context. `search` still shows them unless you pass `include_starters: false` |
+| `GITMEM_QUIET` | off | Set to `1` for plain results: no color, no logo, and no instruction to repeat each result word for word. The content is the same. Your agent then decides what to show you, so it may sum up a result instead of printing it |
 
 ## Storage
 

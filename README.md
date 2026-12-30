@@ -32,7 +32,7 @@ npx gitmem-mcp init
 ```
 
 One command. The wizard auto-detects your IDE and sets up everything:
-- `.gitmem/` directory with starter scars
+- A local memory store in `~/.gitmem`, empty until you save your first lesson
 - MCP server config (`.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, etc.)
 - Instructions file (`CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`)
 - Lifecycle hooks (where supported)
@@ -43,6 +43,7 @@ Already have existing config? The wizard merges without destroying anything. Re-
 ```bash
 npx gitmem-mcp init --yes                # Non-interactive
 npx gitmem-mcp init --dry-run            # Preview changes
+npx gitmem-mcp init --starters           # Also add 12 general starter lessons
 npx gitmem-mcp init --client vscode      # Force specific client
 ```
 

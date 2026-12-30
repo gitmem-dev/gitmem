@@ -140,6 +140,10 @@ export const TOOLS = [
           type: "boolean",
           description: "Set to false to leave wins out of the results. Default: true, or the GITMEM_RECALL_WINS setting.",
         },
+        include_starters: {
+          type: "boolean",
+          description: "Set to false to leave out the general starter scars gitmem ships with. Default: true, or the GITMEM_RECALL_STARTERS setting.",
+        },
       },
       required: ["plan"],
     },
@@ -635,6 +639,10 @@ export const TOOLS = [
           enum: ["scar", "win", "pattern", "anti_pattern"],
           description: "Filter by learning type",
         },
+        include_starters: {
+          type: "boolean",
+          description: "Set to false to leave out the general starter scars gitmem ships with. Default: true.",
+        },
       },
       required: ["query"],
     },
@@ -920,6 +928,10 @@ export const TOOLS = [
         include_wins: {
           type: "boolean",
           description: "Set to false to leave wins out of the results. Default: true, or the GITMEM_RECALL_WINS setting.",
+        },
+        include_starters: {
+          type: "boolean",
+          description: "Set to false to leave out the general starter scars gitmem ships with. Default: true, or the GITMEM_RECALL_STARTERS setting.",
         },
       },
       required: ["plan"],
@@ -1415,6 +1427,10 @@ export const TOOLS = [
           enum: ["scar", "win", "pattern", "anti_pattern"],
           description: "Filter by type",
         },
+        include_starters: {
+          type: "boolean",
+          description: "Set to false to leave out the general starter scars gitmem ships with. Default: true.",
+        },
       },
       required: ["query"],
     },
@@ -1819,6 +1835,10 @@ export const TOOLS = [
           type: "string",
           enum: ["scar", "win", "pattern", "anti_pattern"],
           description: "Filter by type",
+        },
+        include_starters: {
+          type: "boolean",
+          description: "Set to false to leave out the general starter scars gitmem ships with. Default: true.",
         },
       },
       required: ["query"],

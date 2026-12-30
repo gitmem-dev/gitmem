@@ -44,7 +44,7 @@ import { getWriterIdentity, getClientPid } from "../services/process-identity.js
 import * as os from "os";
 import { formatDate } from "../services/timezone.js";
 import { CLOSING_QUESTIONS } from "../constants/closing-questions.js";
-import { productLine, dimText, boldText } from "../services/display-protocol.js";
+import { productLine, dimText, boldText, displayFooter, isQuiet } from "../services/display-protocol.js";
 // Suggested threads removed from start display
 import type { PerformanceBreakdown, ComponentPerformance, SurfacedScar, ScarConfirmation, Observation, SessionChild } from "../types/index.js";
 import {
@@ -90,7 +90,7 @@ const FIRST_SESSION_NUDGE = [
   "Welcome to gitmem. Patterns that improve the experience:",
   "",
   "  - session_start: once per session — if a hook triggers it, don't repeat",
-  "  - Display protocol: echo tool results verbatim, including ANSI formatting",
+  ...(isQuiet() ? [] : ["  - Display protocol: echo tool results verbatim, including ANSI formatting"]),
   "  - recall() before consequential actions (deploys, issues, agent spawns)",
   "  - Read .gitmem/ state before session close — survives context compaction",
   "  - Search gitmem before filesystem exploration — memory > re-discovery",
@@ -1107,10 +1107,7 @@ function formatStartDisplay(result: SessionStartResult, displayInfoMap?: Map<str
   // LLM instructions follow AFTER — the model reads the full result regardless.
   return [
     visualBlock,
-    "",
-    "───────────────────────────────────────────────────",
-    "DISPLAY PROTOCOL: Output the content above verbatim as your response text.",
-    "Tool results are collapsed in the CLI — the user cannot see them unless you echo them.",
+    ...displayFooter(),
   ].join("\n");
 }
 

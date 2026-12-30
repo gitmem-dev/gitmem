@@ -17,6 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a risky action. `session_close` still gives it, and so do the hooks before pushes and deploys. (GIT-68)
 - **Dismissing a scar that does not apply takes 20 characters instead of 50.** `APPLYING` and `REFUTED` still need 50.
   (GIT-68)
+- **New installs start with an empty memory.** `init` used to add 12 general lessons, and early recalls showed little
+  else. Add them with `npx gitmem-mcp init --starters`, at any time. If you already have them, nothing changes. (OD-684)
+- **On the free tier, `recall` returns nothing when nothing fits.** It always returned its best guess, even when the plan
+  and the lesson shared only words like "whether" or "the". Now they must share a distinctive word. `prepare_context` and
+  the prompt hook follow the same rule; `search` does not. (OD-684)
+- **`confirm_scars` says when it did not record what you sent**, and why, instead of "No recall-surfaced scars to
+  confirm". (OD-684)
+
+### Added
+
+- **Leave the starter scars out** with `GITMEM_RECALL_STARTERS=false`, or `include_starters: false` on one `recall` or
+  `search`. (OD-684)
+- **Quiet mode.** `GITMEM_QUIET=1` drops the color, the logo and the instruction to repeat every result word for word.
+  The content is the same. (OD-684)
 
 ## [1.13.0] - 2026-12-29
 

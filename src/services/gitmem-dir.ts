@@ -359,6 +359,11 @@ function starterLearningIds(): Set<string> {
   return starterIds;
 }
 
+/** Whether a learning is one of the starter scars. Pro stores have no is_starter column, so the id decides there. */
+export function isStarterLearning(record: { id?: unknown; is_starter?: unknown }): boolean {
+  return record.is_starter === true || starterLearningIds().has(String(record.id));
+}
+
 /** Entries of a store file that may be a bare array or {key: array}. */
 function readCollection(file: string, key: string): Array<Record<string, unknown>> {
   try {

@@ -14,7 +14,8 @@
  * Cache consistency
  */
 
-import type { Project, RelevantScar } from "../types/index.js";
+import { isStarterLearning } from "./gitmem-dir.js";
+import type { LearningSearchOptions, Project, RelevantScar } from "../types/index.js";
 import { embed as generateEmbedding, getEmbeddingDim, isEmbeddingAvailable } from "./embedding.js";
 
 // Embedding dimension — read from provider config at runtime
@@ -221,7 +222,8 @@ export class LocalVectorSearch {
    *
    * Returns consistent results: same query = same results every time
    */
-  async search(query: string, k: number = 5, excludeTypes: string[] = []): Promise<RelevantScar[]> {
+  async search(query: string, k: number = 5, options: LearningSearchOptions = {}): Promise<RelevantScar[]> {
+    const { excludeTypes = [], excludeStarters = false } = options;
     if (!this.isReady()) {
       console.warn("[local-vector] Index not ready, returning empty results");
       return [];
@@ -233,9 +235,8 @@ export class LocalVectorSearch {
     const queryEmbedding = await this._embed(query);
 
     // Compute similarities to all scars, weighted by behavioral decay
-    const candidates = excludeTypes.length > 0
-      ? this.scars.filter((s) => !excludeTypes.includes(s.scar.learning_type || "scar"))
-      : this.scars;
+    const candidates = this.scars.filter((s) =>
+      !excludeTypes.includes(s.scar.learning_type || "scar") && !(excludeStarters && isStarterLearning(s.scar)));
     const scored = candidates.map((indexed) => ({
       scar: indexed.scar,
       similarity: cosineSimilarity(queryEmbedding, indexed.embedding)
@@ -383,10 +384,10 @@ export async function localScarSearch(
   query: string,
   k: number = 5,
   _project?: Project,
-  excludeTypes: string[] = []
+  options: LearningSearchOptions = {}
 ): Promise<RelevantScar[]> {
   const instance = getLocalVectorSearch();
-  return instance.search(query, k, excludeTypes);
+  return instance.search(query, k, options);
 }
 
 /**

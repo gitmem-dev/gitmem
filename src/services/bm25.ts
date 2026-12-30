@@ -56,6 +56,39 @@ export function tokenize(text: string): string[] {
     .map(stem);
 }
 
+// --- Topic check ---
+
+/** Words that say nothing about what a plan is about. */
+const COMMON_WORDS = new Set(
+  (
+    "a about above after again all also am an and any are as at be because been before being below between both but by " +
+    "can could did do does doing down during each else even every few find for from further get give had has have having " +
+    "he her here hers him his how if in into is it its just let like look make many me more most much must my need no nor " +
+    "not now of off on once only or other our out over own per please same set she should so some still such than that the " +
+    "their them then there these they this those through to too under until up us use using very via want was we were what " +
+    "when where whether which while who why will with without would you your " +
+    "add new change update create fix work way thing page code"
+  )
+    .split(" ")
+    .flatMap(tokenize)
+);
+
+/**
+ * Whether a record is about the same thing as the plan: one distinctive word in
+ * its title or keywords, or two in its description. bm25Search ranks but cannot
+ * answer this: its scores are relative, so the best hit is 1.0 even when "the"
+ * is all it shares with the plan.
+ */
+export function sharesTopic(plan: string, record: Record<string, unknown>): boolean {
+  const words = [...new Set(tokenize(plan))].filter((w) => !COMMON_WORDS.has(w));
+  if (words.length === 0) return false;
+  const keywords = Array.isArray(record.keywords) ? record.keywords.join(" ") : "";
+  const heading = new Set(tokenize(`${record.title ?? ""} ${keywords}`));
+  if (words.some((w) => heading.has(w))) return true;
+  const body = new Set(tokenize(String(record.description ?? "")));
+  return words.filter((w) => body.has(w)).length >= 2;
+}
+
 // --- BM25 Engine ---
 
 export interface BM25Document {

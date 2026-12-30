@@ -10,6 +10,8 @@
  * Variant IDs match nudge-bench/variants/n001-header.ts
  */
 
+import { isQuiet } from "./display-protocol.js";
+
 export interface NudgeHeader {
   icon: string;
   text: (count: number) => string;
@@ -65,7 +67,7 @@ export function getNudgeHeader(): NudgeHeader {
  */
 export function formatNudgeHeader(scarCount: number): string {
   const header = getNudgeHeader();
-  return `${header.icon} ${header.text(scarCount)}`;
+  return isQuiet() ? header.text(scarCount) : `${header.icon} ${header.text(scarCount)}`;
 }
 
 /**

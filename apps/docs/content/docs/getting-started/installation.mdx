@@ -26,7 +26,7 @@ npx gitmem-mcp init
 <Steps>
 <Step>
 ### Memory Store
-Creates `.gitmem/` directory with 12 starter scars covering common mistakes.
+Creates your local memory store in `~/.gitmem`. It starts empty and fills with lessons from your own work. To begin with 12 general lessons about common mistakes, run `npx gitmem-mcp init --starters`. You can do that at any time.
 </Step>
 <Step>
 ### MCP Server
@@ -218,7 +218,7 @@ Run `npx gitmem-mcp init` to add tool permissions to `.claude/settings.json`, or
 <Accordion title="Supabase says permission denied (42501)">
 Supabase projects created since 2026-05-30 do not give the service role access to new tables unless the setup SQL grants it. Update gitmem, run `npx gitmem-mcp setup`, and paste the SQL into the Supabase SQL Editor again. It is safe to run more than once. If `health` says the key is not the service_role key, configure gitmem with the service_role (secret) key instead.
 </Accordion>
-<Accordion title="Starter scars show wrong age">
-Starter scars use fixed creation dates. This is cosmetic — the scars function correctly regardless of displayed age.
+<Accordion title="recall keeps showing general advice">
+Those are starter scars, tagged `[starter]`. Versions before this one added them for everyone. Set `GITMEM_RECALL_STARTERS=false` to leave them out of `recall`, or archive the ones you don't want with `archive_learning`.
 </Accordion>
 </Accordions>

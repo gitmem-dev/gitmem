@@ -50,7 +50,7 @@ version since 1.8.0.
   said. The session start hook now also finds the repo's config from a subfolder. (GIT-144)
 - **Resolving a thread records the link in the thread's project**, not in `default`. (GIT-144)
 - **On the free tier, two servers saving a learning, decision or session at the same moment no longer lose one of
-  them.** (GIT-140)
+  them.** The lock they share could also be broken while it was being taken. (GIT-140)
 - **On the free tier, `log` listed decisions from every project.** (GIT-147)
 - **On the free tier, a damaged store file is reported and left as it is.** gitmem took it for an empty one, so the next
   save replaced everything in it. Files are now also written in one step, so a crash cannot leave half of one. (GIT-147)

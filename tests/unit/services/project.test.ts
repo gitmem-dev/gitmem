@@ -190,6 +190,15 @@ describe("init", () => {
     expect(named()).toBe("chosen");
   });
 
+  it("takes the name this folder's sessions already use", () => {
+    save("sessions.json", [
+      { id: "1", project: "acme", cwd: fs.realpathSync(repo) },
+      { id: "2", project: "other", cwd: "/somewhere/else" },
+    ]);
+    expect(init()).toContain('Named this project "acme"');
+    expect(named()).toBe("acme");
+  });
+
   it("does not guess for a Pro store, which it cannot look into", () => {
     writeConfig(home, { api_key: "x" });
     expect(init()).toContain("No project name set");

@@ -124,7 +124,7 @@ Name a repo's project with:
 npx gitmem-mcp init --project my-api
 ```
 
-Without `--project`, `init` names a new repo after its folder. It does not when the store already holds records in `default`, or on Pro, where it cannot tell: a new name would hide them.
+Without `--project`, `init` takes the name that sessions in this folder already use, or else the folder's own name. It does not when the store already holds records in `default`, or on Pro, where it cannot tell: a new name would hide them.
 
 Set `GITMEM_PROJECT` where the `.gitmem` folder is not, such as in containers and git worktrees. Sub-agents inherit it. Set it in the environment that starts your editor or agent, so that the server and the session start hook both see it.
 

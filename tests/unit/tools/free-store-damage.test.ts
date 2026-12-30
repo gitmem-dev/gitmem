@@ -15,6 +15,7 @@ import { compactionSuggestions } from "../../../src/tools/compaction-suggestions
 import { listDecisions } from "../../../src/services/decision-store.js";
 import { log } from "../../../src/tools/log.js";
 import { retireRecord } from "../../../src/tools/retire-record.js";
+import { sessionClose } from "../../../src/tools/session-close.js";
 import { RetireRecordParamsSchema } from "../../../src/schemas/retire-record.js";
 
 let dir: string;
@@ -86,4 +87,11 @@ it("a large group of duplicates gets a call that retire_record accepts", async (
   const ids = suggestions[0].apply.match(/ids: \[(.*)\]/)![1].split(", ").map((s) => JSON.parse(s));
   expect(RetireRecordParamsSchema.safeParse({ ids, evidence: "x" }).success).toBe(true);
   expect(suggestions[0].why).toContain("first 50");
+});
+
+it("closing a session the store does not know files it under the configured project (GIT-140)", async () => {
+  vi.stubEnv("GITMEM_PROJECT", "api");
+  const session_id = uuid(7);
+  expect((await sessionClose({ session_id, close_type: "quick" })).success).toBe(true);
+  expect(JSON.parse(fs.readFileSync(file("sessions"), "utf-8"))).toEqual([expect.objectContaining({ id: session_id, project: "api" })]);
 });

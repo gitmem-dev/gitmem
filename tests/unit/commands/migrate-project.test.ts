@@ -297,6 +297,34 @@ describe("Pro", () => {
   });
 });
 
+describe("a store that stops answering", () => {
+  beforeEach(() => {
+    tables.gitmem_learnings = [1, 2].map((n) => ({ id: uuid(n), title: `L${n}`, project: "default" }));
+  });
+
+  it("after the first write: says what failed, and that some may have moved", async () => {
+    let down = false;
+    vi.stubGlobal("fetch", async (input: string, init: { method?: string; body?: string } = {}) => {
+      down ||= init.method === "PATCH";
+      if (down) throw new Error("network is gone");
+      return fakeFetch(input, init);
+    });
+    expect(await run("--from", "default", "--to", "api", "--yes")).toBe(1);
+    expect(out).toMatch(/Undo file: .*undo\.json/);
+    expect(out).toMatch(/refused a write: network is gone[\s\S]*Could not read back[\s\S]*same command again/);
+  });
+
+  it("while asking which columns it has: stops, rather than match on fewer", async () => {
+    vi.stubGlobal("fetch", async (input: string, init: { method?: string; body?: string } = {}) =>
+      new URL(input).searchParams.get("select")?.includes("transcript_path")
+        ? new Response("{}", { status: 503 })
+        : fakeFetch(input, init));
+    expect(await run("--from", "default", "--to", "api", "--match", "billing", "--yes")).toBe(1);
+    expect(out).toContain("did not answer which columns gitmem_sessions has");
+    expect(patches()).toHaveLength(0);
+  });
+});
+
 describe("free tier", () => {
   beforeEach(() => {
     vi.stubEnv("GITMEM_TIER", "free");
@@ -332,6 +360,23 @@ describe("free tier", () => {
   it("--match finds a session by its working directory and takes its decisions", async () => {
     expect(await run("--from", "default", "--to", "billing", "--match", "code/billing", "--yes")).toBe(0);
     expect(projects(all())).toMatchObject({ l1: null, l2: "default", s1: "billing", d1: "billing", c1: "default" });
+  });
+
+  it("a linked file stays a link and keeps its permissions, and an empty one is no obstacle", async () => {
+    const synced = localFile("synced.json");
+    fs.renameSync(localFile("learnings.json"), synced);
+    fs.chmodSync(synced, 0o600);
+    fs.symlinkSync(synced, localFile("learnings.json"));
+    fs.writeFileSync(localFile("decisions.json"), "");
+    expect(await run("--from", "default", "--to", "api", "--yes")).toBe(0);
+    expect(fs.lstatSync(localFile("learnings.json")).isSymbolicLink()).toBe(true);
+    expect(projects(readLocal("synced.json")).l2).toBe("api");
+    if (process.platform !== "win32") expect(fs.statSync(synced).mode & 0o777).toBe(0o600);
+  });
+
+  it("says which store it changes", async () => {
+    await run("--from", "default", "--to", "api", "--dry-run");
+    expect(out).toContain(`local files in ${root} (free tier)`);
   });
 
   it("a file that cannot be read stops it before anything is written", async () => {

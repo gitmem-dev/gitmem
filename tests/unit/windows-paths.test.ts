@@ -110,6 +110,8 @@ describe("process and machine detection", () => {
     });
     vi.resetModules();
     vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "");
+    // On Linux the temp folder is /tmp itself, which this test takes away.
+    vi.stubEnv("TMPDIR", process.cwd());
     const { detectAgent } = await import("../../src/services/agent-detection.js");
     setPlatform("win32");
     expect(detectAgent().agent).toBe("local");

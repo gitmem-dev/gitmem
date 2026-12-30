@@ -108,6 +108,15 @@ export function setClientInfo(info: { name?: string; version?: string } | undefi
   clientLabel = info.version ? `${info.name}/${info.version}` : info.name;
 }
 
+/**
+ * GIT-103: whether everything this process is asked comes from one chat at a
+ * time. Claude Code starts its own server per session. The desktop app and
+ * Cursor share one server between chats, and an unknown client may too.
+ */
+export function servesOneChat(): boolean {
+  return clientLabel !== undefined && /^claude-code(\/|$)/.test(clientLabel);
+}
+
 /** The identity stamped on every entry this process writes into a session. */
 export function getWriterIdentity(agent: AgentIdentity): WriterIdentity {
   return {

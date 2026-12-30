@@ -15,7 +15,10 @@
 # Provides:
 #   gitmem_state_dir INPUT    this session's folder, <store>/hook-state/<id>;
 #                             empty when the input names no session. Creates nothing.
+#                             The folder's name is the client's id for the chat.
 #   gitmem_open_state DIR     create the folder, and mark it as in use
+#   DIR.ended                 the chat is over (GIT-103): session-end.sh leaves this,
+#                             session-start.sh removes it, and the server reads it
 #   gitmem_prune_state        delete folders unused for a day, the old /tmp ones too
 # ============================================================================
 
@@ -56,6 +59,7 @@ gitmem_prune_state() {
     # slash follows /tmp where it is a symlink (macOS). -type d skips symlinks.
     if [ -d "$GITMEM_HOOK_STATE_ROOT" ]; then
         find "$GITMEM_HOOK_STATE_ROOT/" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
+        find "$GITMEM_HOOK_STATE_ROOT/" -mindepth 1 -maxdepth 1 -type f -name '*.ended' -mmin +1440 -exec rm -f {} + 2>/dev/null || true
     fi
     find "$GITMEM_LEGACY_STATE_PARENT/" -mindepth 1 -maxdepth 1 -type d -name 'gitmem-hooks-*' -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
 }

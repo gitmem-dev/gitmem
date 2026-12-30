@@ -31,7 +31,7 @@ import {
   buildPerformanceData,
   buildComponentPerformance,
 } from "../services/metrics.js";
-import { setCurrentSession, getCurrentSession, addSurfacedScars, getSurfacedScars } from "../services/session-state.js";
+import { setCurrentSession, getCurrentSession, findOpenSession, addSurfacedScars, getSurfacedScars } from "../services/session-state.js";
 import { aggregateThreads, saveThreadsFile, loadThreadsFile, mergeThreadStates } from "../services/thread-manager.js"; // 
 import { deduplicateThreadList } from "../services/thread-dedup.js";
 import { loadActiveThreadsFromSupabase, archiveDormantThreads } from "../services/thread-supabase.js";
@@ -653,7 +653,7 @@ async function sessionStartFree(
   let freeMergedThreads = freeAggregatedThreads;
   try {
     // existingStartedAt is set only on resume or a same-project force carry-forward.
-    freeMergedThreads = writeSessionFiles(sessionId, agent, project, surfacedScars, freeAggregatedThreads, undefined, false, false, existingStartedAt);
+    freeMergedThreads = writeSessionFiles(sessionId, agent, project, surfacedScars, freeAggregatedThreads, undefined, false, false, existingStartedAt, params.chat_id);
   } catch (error) {
     console.warn("[session_start] Failed to persist session files:", error);
   }
@@ -765,11 +765,15 @@ function restoreSessionState(
  * session of that project is resumed; one desktop process serves every chat,
  * so this process's other sessions belong to other conversations. When
  * absent, the most recent session is resumed, whatever its project.
+ *
+ * GIT-103: and only a session of the calling chat (see belongsToChat). Two chats
+ * of one project used to end up in the same session.
  */
 function checkExistingSession(
   agent: AgentIdentity,
   force?: boolean,
-  project?: Project
+  project?: Project,
+  chatId?: string
 ): { sessionId: string; agent: AgentIdentity; linearIssue?: string; startedAt?: Date; project?: Project } | null {
   if (force) {
     console.error("[session_start] force=true, skipping active session guard");
@@ -784,11 +788,10 @@ function checkExistingSession(
     pruneStale();
 
     // GIT-89: resolve this process's session from the per-session directories.
-    // The registry check stays as a fast path, but a miss there is no longer an
-    // answer — a lost or diverged registry used to make an intact session on
-    // disk invisible, so session_start would open a second session alongside it.
-    const mySession =
-      findSessionByHostPid(os.hostname(), process.pid, project) ?? findResumableSessionOnDisk(project);
+    // The registry is not asked: a lost or diverged one used to make an intact
+    // session on disk invisible, and one rewritten by an older server has lost
+    // its chat ids.
+    const mySession = findResumableSessionOnDisk(project, { chat: { id: chatId } });
     if (mySession) {
       console.error(`[session_start] Found own session in registry: ${mySession.session_id} (host: ${mySession.hostname}, pid: ${mySession.pid})`);
       const data = readSessionFile(mySession.session_id);
@@ -823,6 +826,7 @@ function writeSessionFiles(
   isRefresh?: boolean,
   supabaseAuthoritative?: boolean,
   startedAt?: Date,
+  chatId?: string,
 ): ThreadObject[] {
   const gitmemDir = getGitmemDir();
   if (!fs.existsSync(gitmemDir)) {
@@ -841,6 +845,7 @@ function writeSessionFiles(
   // surfaced scars reset. Both are append-only session history; keep them.
   let existingSurfaced: SurfacedScar[] = [];
   let existingConfirmations: ScarConfirmation[] = [];
+  let effectiveChatId = chatId;
   try {
     const existingPath = getSessionPath(sessionId, "session.json");
     if (fs.existsSync(existingPath)) {
@@ -848,6 +853,7 @@ function writeSessionFiles(
       if (existing.session_id === sessionId) {
         if (Array.isArray(existing.surfaced_scars)) existingSurfaced = existing.surfaced_scars;
         if (Array.isArray(existing.confirmations)) existingConfirmations = existing.confirmations;
+        effectiveChatId ??= existing.chat_id;
         if (isRefresh || startedAt) {
           // On refresh or resume, keep the original start and recall flag
           if (existing.started_at) {
@@ -874,6 +880,7 @@ function writeSessionFiles(
     // GIT-128: the client whose server serves this session. Only that client
     // may adopt it after its server dies; hooks find their session by it.
     owner: getWriterIdentity(agent),
+    ...(effectiveChatId && { chat_id: effectiveChatId }),
     gitmem_dir: gitmemDir,
     surfaced_scars: mergedSurfaced,
     confirmations: existingConfirmations,
@@ -905,6 +912,7 @@ function writeSessionFiles(
       pid: process.pid,
       project,
       ...(clientPid && { client_pid: clientPid }),
+      ...(effectiveChatId && { chat_id: effectiveChatId }),
     });
     // Mark displaced sessions as superseded in Supabase (fire-and-forget)
     for (const oldId of displaced) {
@@ -1169,7 +1177,7 @@ export async function sessionStart(
   // Check for existing active session — reuse session_id but still load full context.
   // GIT-86: an explicit project only ever resumes a session of that project; a
   // miss starts a new session and leaves this process's other sessions open.
-  const existingSession = checkExistingSession(agent, params.force, requestedProject);
+  const existingSession = checkExistingSession(agent, params.force, requestedProject, params.chat_id);
   const isResuming = existingSession !== null;
 
   // No project requested: the resumed session's project stands, and the
@@ -1185,11 +1193,9 @@ export async function sessionStart(
   // GIT-86: only from a session of the same project. The in-memory session may
   // belong to another chat served by this process; its scars, observations and
   // children are that conversation's, and it stays open.
-  const inMemorySession = params.force ? getCurrentSession() : null;
-  const priorSession = inMemorySession && inMemorySession.project === project ? inMemorySession : null;
-  if (inMemorySession && !priorSession) {
-    console.error(`[session_start] force=true: prior session ${inMemorySession.sessionId.slice(0, 8)} is project ${inMemorySession.project ?? "(none)"}, not ${project} — nothing carried forward, prior session left open`);
-  }
+  // GIT-103: and only from the calling chat's.
+  const prior = params.force ? findResumableSessionOnDisk(project, { chat: { id: params.chat_id } }) : null;
+  const priorSession = prior && findOpenSession(prior.session_id);
   const forceCarryStartedAt = priorSession?.startedAt;
   const forceCarrySurfacedScars = priorSession?.surfacedScars || [];
   const forceCarryConfirmations = priorSession?.confirmations || [];
@@ -1298,7 +1304,7 @@ export async function sessionStart(
   // feedback loop accumulation of resolved threads.
   let mergedThreads = aggregatedThreads;
   try {
-    mergedThreads = writeSessionFiles(sessionId, agent, project, surfacedScars, aggregatedThreads, recordingPath, false, lastSessionResult.threadsFromSupabase, isResuming ? (existingSession?.startedAt || undefined) : undefined);
+    mergedThreads = writeSessionFiles(sessionId, agent, project, surfacedScars, aggregatedThreads, recordingPath, false, lastSessionResult.threadsFromSupabase, isResuming ? (existingSession?.startedAt || undefined) : undefined, params.chat_id);
   } catch (error) {
     console.warn("[session_start] Failed to persist session files:", error);
   }

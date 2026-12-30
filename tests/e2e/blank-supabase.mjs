@@ -742,12 +742,16 @@ async function projects() {
   const x2 = await start("X again", { project: X });
   const bare = await start("no project", {});
   const xf = await start("X force (Y in memory)", { project: X, force: true });
+  // GIT-103: two chats of one project, as the desktop app sends them.
+  const c1 = await start("X chat 1", { project: X, chat_id: "venue-chat-1" });
+  const c2 = await start("X chat 2", { project: X, chat_id: "venue-chat-2" });
+  const c1again = await start("X chat 1 again", { project: X, chat_id: "venue-chat-1" });
   await srv.close();
   ollama.close();
   allVenueRequests.push(...venueReqs(readNet(netlog)));
   writeFileSync(join(outDir, `stderr-${label}-projects.log`), stderr.join(""));
 
-  const rows = await rest("GET", `gitmem_sessions?select=id,project,close_compliance&id=in.(${[x1, y1, xf].map((s) => s.session_id).join(",")})`, undefined, { Prefer: "" }).then((r) => r.json());
+  const rows = await rest("GET", `gitmem_sessions?select=id,project,close_compliance&id=in.(${[x1, y1, xf, c1, c2].map((s) => s.session_id).join(",")})`, undefined, { Prefer: "" }).then((r) => r.json());
   const row = (id) => rows.find((r) => r.id === id);
   const superseded = (id) => row(id)?.close_compliance?.close_type === "superseded";
   const registry = JSON.parse(readFileSync(join(gitmemDir, "active-sessions.json"), "utf8")).sessions;
@@ -764,6 +768,9 @@ async function projects() {
     "Y never superseded by an X call": !superseded(y1.session_id),
     "X superseded only by the same-project force": superseded(x1.session_id) && row(x1.session_id)?.close_compliance?.superseded_by === xf.session_id,
     "Y still registered and on disk": registry.some((e) => e.session_id === y1.session_id && e.project === Y) && dirExists(y1.session_id),
+    "two chats of one project have a session each": new Set([xf, c1, c2].map((s) => s.session_id)).size === 3 && !c1.resumed && !c2.resumed,
+    "a chat gets its own session back": c1again.session_id === c1.session_id && c1again.resumed,
+    "no chat supersedes another's session": [xf, c1, c2].every((s) => row(s.session_id)?.project === X && !superseded(s.session_id)),
     "no cross-project override on stderr": !/Project override on resume/.test(stderr.join("")),
   };
   const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([k]) => k);

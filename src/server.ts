@@ -107,6 +107,8 @@ import type { RecallParams } from "./tools/recall.js";
 import type { SearchParams } from "./tools/search.js";
 import type { LogParams } from "./tools/log.js";
 import { setClientInfo } from "./services/process-identity.js";
+import { sessionForCall } from "./services/call-session.js";
+import { runWithSession } from "./services/session-state.js";
 
 /**
  * Create and configure the MCP server
@@ -167,6 +169,18 @@ export function createServer(): Server {
       };
     }
 
+    // GIT-103: settle which session the call belongs to before anything reads it.
+    const call = sessionForCall(name, toolArgs);
+    if (!call.ok) {
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify({ error: call.error }) }],
+        isError: true,
+      };
+    }
+    return runWithSession(call.session, () => callTool(name, toolArgs));
+  });
+
+  const callTool = async (name: string, toolArgs: Record<string, unknown>) => {
     // Server-side enforcement: advisory warnings for protocol violations
     const enforcement = checkEnforcement(name);
 
@@ -499,7 +513,7 @@ export function createServer(): Server {
         isError: true,
       };
     }
-  });
+  };
 
   return server;
 }

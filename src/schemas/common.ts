@@ -107,3 +107,11 @@ export const SessionIdSchema = z.string().min(1, "session_id is required").refin
   (val) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val) || /^[0-9a-f]{8}$/i.test(val),
   { message: "session_id must be a UUID or 8-char hex short-ID" }
 );
+
+/**
+ * GIT-103: a client's id for one chat. It names a marker file (see
+ * hooks/scripts/hook-state.sh), so it takes only what that script accepts.
+ */
+export const ChatIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/, "chat_id takes letters, digits, '.', '_' and '-', at most 128");

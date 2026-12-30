@@ -55,7 +55,7 @@ jobs:
       # on the free tier — no Docker, no credentials — so it is safe in CI, and
       # the publish job gates on this one passing.
       - name: E2E — session identity survives MCP restart
-        run: npx vitest run --config vitest.e2e.config.ts tests/e2e/git-89-session-identity.test.ts
+        run: npx vitest run --config vitest.e2e.config.ts tests/e2e/git-89-session-identity.test.ts tests/e2e/git-103-two-chats.test.ts
 
       # GIT-120: install-hooks / uninstall-hooks keep foreign hooks. Runs the
       # real CLI in a scratch repo; no server, Docker or credentials.
@@ -127,6 +127,7 @@ jobs:
           tests/e2e/free-tier.test.ts
           tests/e2e/git-67-fail-open.test.ts
           tests/e2e/git-89-session-identity.test.ts
+          tests/e2e/git-103-two-chats.test.ts
           tests/e2e/git-115-fresh-install.test.ts
           tests/e2e/git-120-hooks-merge.test.ts
           tests/e2e/git-137-one-call-close.test.ts

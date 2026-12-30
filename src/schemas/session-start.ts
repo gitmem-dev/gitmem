@@ -3,7 +3,7 @@
  */
 
 import { z } from "zod";
-import { ProjectSchema, AgentIdentitySchema } from "./common.js";
+import { ProjectSchema, AgentIdentitySchema, ChatIdSchema } from "./common.js";
 
 /**
  * Session start parameters schema
@@ -20,6 +20,8 @@ export const SessionStartParamsSchema = z.object({
   project: ProjectSchema.optional(),
   /** Force overwrite of existing active session */
   force: z.boolean().optional(),
+  /** GIT-103: the client chat this session belongs to */
+  chat_id: ChatIdSchema.optional(),
 });
 
 export type SessionStartParams = z.infer<typeof SessionStartParamsSchema>;

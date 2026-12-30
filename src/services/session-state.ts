@@ -12,17 +12,18 @@
  * This allows recall() to always assign variants even without explicit parameters.
  */
 
+import { AsyncLocalStorage } from "async_hooks";
 import fs from "fs";
 import path from "path";
 import type { AgentIdentity, SurfacedScar, ScarConfirmation, ScarReflection, Observation, SessionChild, ThreadObject } from "../types/index.js";
 import { getSessionPath, getGitmemDir, sanitizePathComponent } from "./gitmem-dir.js";
-import { findResumableSessionOnDisk, listActiveSessions, getRegistryFingerprint } from "./active-sessions.js";
+import { findResumableSessionOnDisk, listActiveSessions, listServedSessions, getRegistryFingerprint } from "./active-sessions.js";
 import { withLockSync } from "./file-lock.js";
 import { getWriterIdentity } from "./process-identity.js";
 import { replaceFileSync } from "./windows-files.js";
 import { ownerOf, sameSessionId } from "./scar-ownership.js";
 
-interface SessionContext {
+export interface SessionContext {
   sessionId: string;
   linearIssue?: string;
   agent?: string;
@@ -57,8 +58,35 @@ interface SessionContext {
   recallFailure?: { message: string; at: string } | null;
 }
 
-// Global session state (single active session per MCP server instance)
-let currentSession: SessionContext | null = null;
+/**
+ * GIT-103: the sessions this process has open, by id. The desktop app runs one
+ * server for all of its chats, so there can be several at once.
+ */
+const openSessions = new Map<string, SessionContext>();
+
+/** The session started, resumed or recovered last: what a call that names none means. */
+let latestSession: SessionContext | null = null;
+
+/**
+ * GIT-103: the session of the tool call being served, for as long as that call
+ * runs. Calls from different chats interleave, so "the current session" is a
+ * property of the call. `undefined` means the call has not settled on one yet.
+ */
+interface CallScope {
+  session: SessionContext | null | undefined;
+}
+const callScope = new AsyncLocalStorage<CallScope>();
+
+/** Run one tool call against `session`. See CallScope for what the values mean. */
+export function runWithSession<T>(session: SessionContext | null | undefined, fn: () => T): T {
+  return callScope.run({ session }, fn);
+}
+
+/** The session in effect, without looking on disk. */
+function activeSession(): SessionContext | null {
+  const scope = callScope.getStore();
+  return scope?.session !== undefined ? scope.session : latestSession;
+}
 
 // GIT-51: recovery reads the registry and a session file, so it does not repeat
 // while nothing has changed. Reset whenever state is set or cleared.
@@ -88,7 +116,7 @@ export function setCurrentSession(context: Omit<SessionContext, 'recallCalled' |
   // resume, refresh or restart used to start from whatever the caller passed,
   // and the next write replaced the file's confirmations with that.
   const onDisk = readOwnSessionFile(context.sessionId);
-  currentSession = {
+  const session: SessionContext = {
     ...context,
     recallCalled: false,
     surfacedScars: mergeSurfaced(onDisk?.surfaced_scars, context.surfacedScars, context.sessionId),
@@ -99,6 +127,10 @@ export function setCurrentSession(context: Omit<SessionContext, 'recallCalled' |
     threads: context.threads || [],
     feedbackSubmitCount: 0,
   };
+  openSessions.set(session.sessionId, session);
+  latestSession = session;
+  const scope = callScope.getStore();
+  if (scope) scope.session = session;
   recoveryAttempted = false;
   console.error(`[session-state] Active session set: ${context.sessionId}${context.linearIssue ? ` (issue: ${context.linearIssue})` : ''}`);
 }
@@ -226,14 +258,14 @@ function updateOwnSessionFile(
  *
  * Returns null when there is genuinely no session — never invents one.
  */
-function recoverSessionFromDisk(): SessionContext | null {
+function recoverSessionFromDisk(sessionId?: string): SessionContext | null {
   try {
     // GIT-89: snapshot the registry's view BEFORE resolving. Resolution repairs
     // the registry from disk, so reading it afterwards would compare session.json
     // against a copy of itself and never see a disagreement.
     const registryBefore = listActiveSessions();
 
-    const entry = findResumableSessionOnDisk();
+    const entry = findResumableSessionOnDisk(undefined, { sessionId });
     if (!entry) return null;
 
     const registryEntry = registryBefore.find((s) => s.session_id === entry.session_id) ?? null;
@@ -288,22 +320,23 @@ function recoverSessionFromDisk(): SessionContext | null {
     // GIT-89: restore the recall flag. setCurrentSession resets it to false,
     // which would make enforcement Check 3 warn that recall never ran in a
     // session where it had — a false alarm that survives the identity fix.
-    if (currentSession && data.recall_called === true) {
-      currentSession.recallCalled = true;
+    const recovered = openSessions.get(data.session_id) ?? null;
+    if (recovered && data.recall_called === true) {
+      recovered.recallCalled = true;
     }
 
     // GIT-93: restore an unresolved retrieval failure too. A restart must not
     // launder a broken store into a clean slate — otherwise the very event this
     // session state exists to survive becomes a way to lose the warning.
-    if (currentSession && data.recall_failure) {
-      currentSession.recallFailure = data.recall_failure;
+    if (recovered && data.recall_failure) {
+      recovered.recallFailure = data.recall_failure;
     }
 
     console.error(
       `[session-state] Recovered session ${data.session_id.slice(0, 8)} from disk after MCP restart ` +
-      `(${currentSession?.surfacedScars.length ?? 0} surfaced scars)`
+      `(${recovered?.surfacedScars.length ?? 0} surfaced scars)`
     );
-    return currentSession;
+    return recovered;
   } catch (error) {
     console.warn("[session-state] Failed to recover session from disk:", error);
     return null;
@@ -315,7 +348,9 @@ function recoverSessionFromDisk(): SessionContext | null {
  * to an MCP server restart (GIT-51).
  */
 export function resolveCurrentSession(): SessionContext | null {
-  if (currentSession) return currentSession;
+  const active = activeSession();
+  // GIT-103: null here is an answer: this call belongs to no open session.
+  if (active || callScope.getStore()?.session === null) return active;
 
   // Retry whenever the registry has changed since the last failure — another
   // process (the SessionStart hook) may have registered a session in between.
@@ -331,6 +366,47 @@ export function resolveCurrentSession(): SessionContext | null {
 }
 
 /**
+ * GIT-103: the open session with this id (or 8-character short id), read back
+ * from disk after a server restart. Null when this process does not serve it.
+ * Leaves alone what a call that names no session means.
+ */
+export function findOpenSession(id: string): SessionContext | null {
+  for (const session of openSessions.values()) {
+    if (sameSessionId(id, session.sessionId)) return session;
+  }
+  const entry = listServedSessions().find((e) => sameSessionId(id, e.session_id));
+  if (!entry) return null;
+  const latest = latestSession;
+  const recovered = recoverSessionFromDisk(entry.session_id);
+  if (latest) latestSession = latest;
+  return recovered;
+}
+
+/**
+ * GIT-103: a session another gitmem server on this machine serves, enough of it
+ * to file a record under: its id and project. One desktop chat can reach gitmem
+ * through two servers. Not kept, and never written back; that server owns it.
+ */
+export function readSessionElsewhere(id: string): SessionContext | null {
+  const entry = listActiveSessions().find((e) => sameSessionId(id, e.session_id));
+  if (!entry || !readOwnSessionFile(entry.session_id)) return null;
+  return {
+    sessionId: entry.session_id,
+    agent: entry.agent,
+    project: entry.project,
+    startedAt: new Date(entry.started_at),
+    recallCalled: true,
+    surfacedScars: [], confirmations: [], reflections: [], observations: [], children: [], threads: [],
+    feedbackSubmitCount: 0,
+  };
+}
+
+/** GIT-103: the id of the session a call that names none means, if one is known. */
+export function latestSessionId(): string | null {
+  return latestSession?.sessionId ?? null;
+}
+
+/**
  * Get the current active session
  * Returns null if no session active
  */
@@ -343,10 +419,14 @@ export function getCurrentSession(): SessionContext | null {
  * Called by session_close
  */
 export function clearCurrentSession(): void {
-  if (currentSession) {
-    console.error(`[session-state] Clearing session: ${currentSession.sessionId}`);
+  const session = activeSession();
+  if (session) {
+    console.error(`[session-state] Clearing session: ${session.sessionId}`);
+    openSessions.delete(session.sessionId);
   }
-  currentSession = null;
+  if (!session || latestSession?.sessionId === session.sessionId) latestSession = null;
+  const scope = callScope.getStore();
+  if (scope) scope.session = null;
   recoveryAttempted = false;
 }
 
@@ -365,7 +445,7 @@ export function getProject(): string | null {
  * Check if currently working on a Linear issue
  */
 export function hasActiveIssue(): boolean {
-  return !!(currentSession?.linearIssue);
+  return !!(activeSession()?.linearIssue);
 }
 
 /**
@@ -618,7 +698,7 @@ export function addConfirmations(confirmations: ScarConfirmation[]): string | nu
  */
 export function getConfirmations(): ScarConfirmation[] {
   const latest = new Map<string, ScarConfirmation>();
-  for (const conf of currentSession?.confirmations || []) {
+  for (const conf of activeSession()?.confirmations || []) {
     latest.set(conf.scar_id, conf);
   }
   return [...latest.values()];
@@ -644,7 +724,7 @@ export function isKnownSessionId(id: string): boolean {
 
 /** GIT-128: every confirmation recorded in this session, oldest first. */
 export function getConfirmationLog(): ScarConfirmation[] {
-  return currentSession?.confirmations || [];
+  return activeSession()?.confirmations || [];
 }
 
 /**
@@ -652,6 +732,7 @@ export function getConfirmationLog(): ScarConfirmation[] {
  * Called by reflect_scars tool after validation.
  */
 export function addReflections(reflections: ScarReflection[]): void {
+  const currentSession = activeSession();
   if (!currentSession) {
     console.warn("[session-state] Cannot add reflections: no active session");
     return;
@@ -674,7 +755,7 @@ export function addReflections(reflections: ScarReflection[]): void {
  * Get all end-of-session scar reflections for the current session.
  */
 export function getReflections(): ScarReflection[] {
-  return currentSession?.reflections || [];
+  return activeSession()?.reflections || [];
 }
 
 /**
@@ -682,6 +763,7 @@ export function getReflections(): ScarReflection[] {
  * Only checks scars with source "recall" — session_start scars don't require confirmation.
  */
 export function hasUnconfirmedScars(): boolean {
+  const currentSession = activeSession();
   if (!currentSession) return false;
 
   const recallScars = currentSession.surfacedScars.filter(s => s.source === "recall");
@@ -704,6 +786,7 @@ const MAX_CHILDREN = 100;
  * v2 Phase 2: Add observations from sub-agents/teammates
  */
 export function addObservations(newObs: Observation[]): number {
+  const currentSession = activeSession();
   if (!currentSession) {
     console.warn("[session-state] Cannot add observations: no active session");
     return 0;
@@ -725,13 +808,14 @@ export function addObservations(newObs: Observation[]): number {
  * v2 Phase 2: Get all observations for the current session
  */
 export function getObservations(): Observation[] {
-  return currentSession?.observations || [];
+  return activeSession()?.observations || [];
 }
 
 /**
  * v2 Phase 2: Register a child agent in the current session
  */
 export function addChild(child: SessionChild): void {
+  const currentSession = activeSession();
   if (!currentSession) {
     console.warn("[session-state] Cannot add child: no active session");
     return;
@@ -749,7 +833,7 @@ export function addChild(child: SessionChild): void {
  * v2 Phase 2: Get all children for the current session
  */
 export function getChildren(): SessionChild[] {
-  return currentSession?.children || [];
+  return activeSession()?.children || [];
 }
 
 /**
@@ -765,6 +849,7 @@ export interface SessionActivity {
 }
 
 export function getSessionActivity(): SessionActivity | null {
+  const currentSession = activeSession();
   if (!currentSession) return null;
 
   const durationMs = Date.now() - currentSession.startedAt.getTime();
@@ -782,6 +867,7 @@ export function getSessionActivity(): SessionActivity | null {
  * : Set threads for the current session
  */
 export function setThreads(threads: ThreadObject[]): void {
+  const currentSession = activeSession();
   if (!currentSession) {
     console.warn("[session-state] Cannot set threads: no active session");
     return;
@@ -794,20 +880,21 @@ export function setThreads(threads: ThreadObject[]): void {
  * : Get threads for the current session
  */
 export function getThreads(): ThreadObject[] {
-  return currentSession?.threads || [];
+  return activeSession()?.threads || [];
 }
 
 /**
  * Get the current feedback submission count for rate limiting.
  */
 export function getFeedbackCount(): number {
-  return currentSession?.feedbackSubmitCount ?? 0;
+  return activeSession()?.feedbackSubmitCount ?? 0;
 }
 
 /**
  * Increment and return the feedback submission count.
  */
 export function incrementFeedbackCount(): number {
+  const currentSession = activeSession();
   if (!currentSession) return 0;
   return ++currentSession.feedbackSubmitCount;
 }
@@ -817,6 +904,7 @@ export function incrementFeedbackCount(): number {
  * Returns the resolved thread or null if not found.
  */
 export function resolveThreadInState(threadId: string, resolutionNote?: string): ThreadObject | null {
+  const currentSession = activeSession();
   if (!currentSession) return null;
   const thread = currentSession.threads.find((t) => t.id === threadId);
   if (!thread || thread.status === "resolved") return thread || null;

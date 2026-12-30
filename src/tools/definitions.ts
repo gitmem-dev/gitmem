@@ -136,6 +136,10 @@ export const TOOLS = [
           type: "string",
           description: "Same as session_id — prefer this one. Some MCP clients and proxies strip a parameter named session_id. If both are given and differ, the call is refused.",
         },
+        include_wins: {
+          type: "boolean",
+          description: "Set to false to leave wins out of the results. Default: true, or the GITMEM_RECALL_WINS setting.",
+        },
       },
       required: ["plan"],
     },
@@ -344,6 +348,11 @@ export const TOOLS = [
 
           description: "Project namespace (e.g., 'my-project'). Scopes sessions and searches.",
         },
+        supersedes: {
+          type: "array",
+          items: { type: "string" },
+          description: "IDs of the scars, wins or decisions this one replaces, in the same project. They are retired as this is saved: recall and session_start stop showing them.",
+        },
       },
       required: ["learning_type", "title", "description"],
     },
@@ -394,6 +403,11 @@ export const TOOLS = [
           type: "string",
 
           description: "Project namespace (e.g., 'my-project'). Scopes sessions and searches.",
+        },
+        supersedes: {
+          type: "array",
+          items: { type: "string" },
+          description: "IDs of the scars, wins or decisions this one replaces, in the same project. They are retired as this is saved: recall and session_start stop showing them.",
         },
       },
       required: ["title", "decision", "rationale"],
@@ -594,7 +608,7 @@ export const TOOLS = [
   // ============================================================================
   {
     name: "search",
-    description: "Search institutional memory by query. Unlike recall (which is action-oriented), search is exploration-oriented — returns matching scars/wins/patterns without side effects.",
+    description: "Search institutional memory by query. Unlike recall (which is action-oriented), search is exploration-oriented — returns matching scars/wins/patterns and decisions without side effects. Retired records are listed last, marked with what retired them.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -903,6 +917,10 @@ export const TOOLS = [
           type: "string",
           description: "Same as session_id — prefer this one. Some MCP clients and proxies strip a parameter named session_id. If both are given and differ, the call is refused.",
         },
+        include_wins: {
+          type: "boolean",
+          description: "Set to false to leave wins out of the results. Default: true, or the GITMEM_RECALL_WINS setting.",
+        },
       },
       required: ["plan"],
     },
@@ -1086,6 +1104,11 @@ export const TOOLS = [
 
           description: "Project namespace (e.g., 'my-project'). Scopes sessions and searches.",
         },
+        supersedes: {
+          type: "array",
+          items: { type: "string" },
+          description: "IDs of the scars, wins or decisions this one replaces, in the same project. They are retired as this is saved: recall and session_start stop showing them.",
+        },
       },
       required: ["learning_type", "title", "description"],
     },
@@ -1136,6 +1159,11 @@ export const TOOLS = [
           type: "string",
 
           description: "Project namespace (e.g., 'my-project'). Scopes sessions and searches.",
+        },
+        supersedes: {
+          type: "array",
+          items: { type: "string" },
+          description: "IDs of the scars, wins or decisions this one replaces, in the same project. They are retired as this is saved: recall and session_start stop showing them.",
         },
       },
       required: ["title", "decision", "rationale"],
@@ -1753,6 +1781,11 @@ export const TOOLS = [
 
           description: "Project namespace (e.g., 'my-project'). Scopes sessions and searches.",
         },
+        supersedes: {
+          type: "array",
+          items: { type: "string" },
+          description: "IDs of the scars, wins or decisions this one replaces, in the same project. They are retired as this is saved: recall and session_start stop showing them.",
+        },
       },
       required: ["learning_type", "title", "description"],
     },
@@ -2222,6 +2255,70 @@ export const TOOLS = [
         },
       },
       required: ["id"],
+    },
+  },
+  // --- Retiring and reading records (GIT-147) ---
+
+  {
+    name: "retire_record",
+    description: "Retire a scar, win, pattern or decision that is out of date: another record replaces it, or it is fixed or no longer true. recall and session_start stop showing it; search still finds it, marked. Nothing is deleted, and reopen_record undoes it. Give exactly one of replaced_by or evidence.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        id: {
+          type: "string",
+          description: "ID of the record to retire: the UUID, or the short ID shown by recall, search or list_decisions",
+        },
+        replaced_by: {
+          type: "string",
+          description: "ID of the record that replaces it, in the same project",
+        },
+        evidence: {
+          type: "string",
+          description: "What makes it out of date when nothing replaces it: a commit, a PR, or the reason it no longer applies",
+        },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "reopen_record",
+    description: "Bring back a learning or decision retired with retire_record, supersedes or archive_learning.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        id: {
+          type: "string",
+          description: "ID of the retired record: the UUID or its short ID",
+        },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "list_decisions",
+    description: "Read past decisions, newest first, by project, date or text; or open one in full by ID. Retired decisions are left out unless include_retired is set.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        id: {
+          type: "string",
+          description: "Open this decision in full: the UUID or its short ID. Other parameters are ignored.",
+        },
+        project: {
+          type: "string",
+          description: "Project namespace (e.g., 'my-project'). Defaults to the session's project.",
+        },
+        query: {
+          type: "string",
+          description: "Words that must all appear in the title, decision, rationale or issue",
+        },
+        since: { type: "string", description: "Only decisions made on or after this date (YYYY-MM-DD)" },
+        until: { type: "string", description: "Only decisions made on or before this date (YYYY-MM-DD)" },
+        include_retired: { type: "boolean", description: "Also list retired decisions, marked with what retired them (default: false)" },
+        limit: { type: "number", description: "Decisions per page, up to 100 (default: 20)" },
+        offset: { type: "number", description: "Decisions to skip, for the next page (default: 0)" },
+      },
     },
   },
 

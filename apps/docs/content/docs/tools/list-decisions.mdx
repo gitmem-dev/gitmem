@@ -1,0 +1,24 @@
+---
+title: "list_decisions"
+description: "Read past decisions, newest first, by project, date or text; or open one in full by ID."
+---
+
+# list_decisions
+
+**Tier:** Free
+
+Read past decisions, newest first, by project, date or text; or open one in full by ID. Retired decisions are left out unless include_retired is set.
+
+## Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `id` | string | No | Open this decision in full: the UUID or its short ID. Other parameters are ignored. |
+| `project` | string | No | Project namespace (e.g., 'my-project'). Defaults to the session's project. |
+| `query` | string | No | Words that must all appear in the title, decision, rationale or issue |
+| `since` | string | No | Only decisions made on or after this date (YYYY-MM-DD) |
+| `until` | string | No | Only decisions made on or before this date (YYYY-MM-DD) |
+| `include_retired` | boolean | No | Also list retired decisions, marked with what retired them (default: false) |
+| `limit` | number | No | Decisions per page, up to 100 (default: 20) |
+| `offset` | number | No | Decisions to skip, for the next page (default: 0) |
+

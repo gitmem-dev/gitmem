@@ -30,7 +30,7 @@ import {
   setCacheTtl,
   clearLocalSearch,
 } from "./local-vector-search.js";
-import { getConfig, shouldUseLocalSearch } from "./config.js";
+import { getConfig, recallExcludedTypes, shouldUseLocalSearch } from "./config.js";
 import { diffThreads, describeThreadDrift } from "./thread-drift.js";
 import type { ThreadDriftStatus } from "./thread-drift.js";
 import { loadThreadsFile } from "./thread-manager.js";
@@ -67,7 +67,9 @@ export function persistScarsForHooks(scars: ScarWithEmbedding[]): void {
     }
 
     // Strip embeddings (large) — hooks only need searchable fields
-    const stripped = scars.map((s) => ({
+    // The hook does not see the server's settings, so GITMEM_RECALL_WINS is applied here.
+    const excludeTypes = recallExcludedTypes();
+    const stripped = scars.filter((s) => !excludeTypes.includes(String(s.learning_type || "scar"))).map((s) => ({
       id: s.id,
       title: s.title,
       description: s.description,

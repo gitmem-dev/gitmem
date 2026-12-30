@@ -23,6 +23,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { formatTimestamp } from "../services/timezone.js";
 import { wrapDisplay, relativeTime, truncate, SEV, TYPE, productLine, dimText } from "../services/display-protocol.js";
+import { describeRetirement, getRetirements } from "../services/record-lifecycle.js";
 import type { Project, PerformanceBreakdown, PerformanceData } from "../types/index.js";
 
 // --- Types ---
@@ -44,6 +45,8 @@ export interface LogEntry {
   source_linear_issue?: string;
   project: string;
   persona_name?: string;
+  /** GIT-147: what retired this decision. */
+  retired?: string;
 }
 
 export interface LogResult {
@@ -81,7 +84,7 @@ function buildLogDisplay(entries: LogEntry[], total: number, filters: LogResult[
     const t = truncate(e.title, 50);
     const time = relativeTime(e.created_at);
     const issue = e.source_linear_issue ? `  ${e.source_linear_issue}` : "";
-    lines.push(`${te} ${se} ${t.padEnd(52)} ${time.padStart(6)}${issue}`);
+    lines.push(`${te} ${se} ${t.padEnd(52)} ${time.padStart(6)}${issue}${e.retired ? `  [${e.retired}]` : ""}`);
   }
   lines.push("");
   const counts: Record<string, number> = {};
@@ -145,6 +148,7 @@ export async function log(params: LogParams): Promise<LogResult> {
             project?: string;
           }>("decisions", { order: "created_at.desc", limit: limit * 2 });
 
+          const retirements = await getRetirements(decisions.map(d => d.id));
           const decisionEntries: LogEntry[] = decisions.map(d => ({
             id: d.id,
             title: d.title,
@@ -153,6 +157,7 @@ export async function log(params: LogParams): Promise<LogResult> {
             created_at: d.created_at,
             source_linear_issue: d.linear_issue,
             project: d.project || project,
+            ...(retirements.has(d.id) && { retired: describeRetirement(retirements.get(d.id)!) }),
           }));
           allEntries = [...allEntries, ...decisionEntries];
         } catch { /* decisions file may not exist */ }

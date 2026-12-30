@@ -72,11 +72,20 @@ You can even switch models between sessions. The institutional memory is the sam
 
 ### How does GitMem prevent memory from becoming cluttered over time?
 
-Three mechanisms:
+Four mechanisms:
 
 **Counter-arguments:** Every SCAR requires reasons it might not apply. This isn't decoration — it forces the creator to think about when the lesson is irrelevant, and gives future agents legitimate grounds to mark it `N_A`.
 
-**Manual archiving:** The `archive_learning` tool removes a SCAR from recall results while preserving it for audit:
+**Retiring what is out of date:** When a newer SCAR or decision replaces an older one, name the old ones in `supersedes` as you create it, or link two existing records with `retire_record`. When something is fixed or no longer true, retire it with the evidence:
+
+```
+create_decision(title: "Bill yearly", ..., supersedes: ["3b976138"])
+retire_record(id: "1a2b3c4d", evidence: "fixed in PR #42")
+```
+
+Retired records leave `recall` and session start. `search` still finds them, marked with what replaced them or the evidence. Nothing is deleted, and `reopen_record` brings one back.
+
+**Manual archiving:** The `archive_learning` tool removes a SCAR from recall and search while preserving it for audit:
 
 ```
 archive_learning(id: "abc-123", reason: "superseded by new deploy pipeline")

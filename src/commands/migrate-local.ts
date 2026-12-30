@@ -10,6 +10,7 @@
  *   - sessions
  *   - decisions
  *   - scar_usage
+ *   - knowledge_triples (which records are retired, GIT-147)
  *
  * Threads are NOT migrated — they remain local (thread lifecycle is
  * tied to .gitmem/threads.json and managed by session_start).
@@ -24,7 +25,10 @@ import * as path from "path";
 import { getGitmemDir } from "../services/gitmem-dir.js";
 
 /** Collections that map to Supabase tables */
-const MIGRATABLE_COLLECTIONS = ["learnings", "sessions", "decisions", "scar_usage"] as const;
+const MIGRATABLE_COLLECTIONS = ["learnings", "sessions", "decisions", "scar_usage", "knowledge_triples"] as const;
+
+/** Tables whose name is the same in every store. */
+const UNPREFIXED = new Set<string>(["knowledge_triples"]);
 
 /** Fields that should NOT be sent to Supabase (local-only or computed) */
 const STRIP_FIELDS = new Set(["is_starter"]);
@@ -64,6 +68,12 @@ const KNOWN_COLUMNS: Record<string, Set<string>> = {
     "issue_identifier", "reference_type", "reference_context",
     "surfaced_at", "acknowledged_at", "referenced",
     "execution_successful", "variant_id", "created_at",
+  ]),
+  knowledge_triples: new Set([
+    "id", "subject", "predicate", "object", "event_time", "decay_weight",
+    "half_life_days", "decay_floor", "source_type", "source_id",
+    "source_linear_issue", "domain", "project", "created_by",
+    "created_at", "updated_at",
   ]),
 };
 
@@ -198,7 +208,7 @@ export async function migrateLocalToSupabase(opts: {
 
   for (const collection of MIGRATABLE_COLLECTIONS) {
     const records = readLocalCollection(dir, collection);
-    const tableName = `${tablePrefix}${collection}`;
+    const tableName = UNPREFIXED.has(collection) ? collection : `${tablePrefix}${collection}`;
 
     result.migrated[collection] = 0;
     result.skipped[collection] = 0;

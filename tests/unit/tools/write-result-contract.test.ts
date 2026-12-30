@@ -39,6 +39,7 @@ import { createDecision } from "../../../src/tools/create-decision.js";
 import { createThread } from "../../../src/tools/create-thread.js";
 import { resolveThread } from "../../../src/tools/resolve-thread.js";
 import { archiveLearning } from "../../../src/tools/archive-learning.js";
+import { retireRecord, reopenRecord } from "../../../src/tools/retire-record.js";
 import { recordScarUsage } from "../../../src/tools/record-scar-usage.js";
 import { recordScarUsageBatch } from "../../../src/tools/record-scar-usage-batch.js";
 import { sessionClose } from "../../../src/tools/session-close.js";
@@ -70,6 +71,12 @@ const CASES: Case[] = [
     run: () => resolveThread({ thread_id: "t-git10101" }) },
   { tool: "archive_learning", storedIn: null,
     run: () => archiveLearning({ id: SCAR }) },
+  { tool: "retire_record", storedIn: null,
+    run: () => retireRecord({ id: SCAR, evidence: "fixed" }) },
+  { tool: "reopen_record", storedIn: null,
+    run: () => reopenRecord({ id: SCAR }) },
+  { tool: "create_decision with supersedes", storedIn: null,
+    run: () => createDecision({ title: "t", decision: "d", rationale: "r", supersedes: [SCAR] }) },
   { tool: "record_scar_usage", storedIn: null,
     run: () => recordScarUsage({ scar_id: SCAR, surfaced_at: now(), reference_type: "explicit", reference_context: "c" }) },
   { tool: "record_scar_usage_batch", storedIn: null,

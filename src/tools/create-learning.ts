@@ -19,6 +19,8 @@ import { generateVariantsForScar } from "../services/variant-generation.js";
 import { getEffectTracker } from "../services/effect-tracker.js";
 import { hasSupabase, hasVariants, getTableName } from "../services/tier.js";
 import { getStorage } from "../services/storage.js";
+import { getCache } from "../services/cache.js";
+import { findReplaceable, retireReplaced, type StoredRecord } from "../services/record-lifecycle.js";
 import { getProject } from "../services/session-state.js";
 import {
   Timer,
@@ -97,6 +99,24 @@ export async function createLearning(
   }
 
   const learningId = uuidv4();
+  const learningProject = params.project || getProject() || "default";
+
+  // GIT-147: check what it replaces before anything is written.
+  let replaced: StoredRecord[] = [];
+  try {
+    replaced = await findReplaceable(params.supersedes ?? [], learningProject);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      ...notStored(),
+      learning_id: "",
+      embedding_generated: false,
+      errors: [message],
+      performance: buildPerformanceData("create_learning", timer.stop(), 0),
+      display: wrapDisplay(`Failed to create ${params.learning_type}, nothing was saved. supersedes: ${message}`),
+    };
+  }
+  let retired: { lines: string[]; failed: string[] } = { lines: [], failed: [] };
 
   // Detect agent identity for persona_name
   const agentIdentity = getAgentIdentity();
@@ -107,7 +127,7 @@ export async function createLearning(
     learning_type: params.learning_type,
     title: params.title,
     description: params.description,
-    project: params.project || getProject() || "default",
+    project: learningProject,
     source_linear_issue: params.source_linear_issue || null,
     keywords: params.keywords || [],
     domain: params.domain || [],
@@ -275,6 +295,10 @@ export async function createLearning(
         );
       }
 
+      // Retire what it replaces first, so one index refresh covers both.
+      retired = await retireReplaced(replaced, learningId);
+      if (replaced.length > 0) await getCache().clear();
+
       // Refresh the local index so the next recall sees the new learning.
       // GIT-118: awaited and reported. It was fire-and-forget, and a failed
       // reload emptied the index while create_learning said nothing. The
@@ -291,6 +315,7 @@ export async function createLearning(
       console.error(`[create_learning] Storing locally: ${learningId}`);
       const upsertStart = Date.now();
       await getStorage().upsert("learnings", learningData);
+      retired = await retireReplaced(replaced, learningId);
       breakdown.upsert = {
         latency_ms: Date.now() - upsertStart,
         source: "memory",
@@ -329,8 +354,10 @@ export async function createLearning(
       embedding_generated: embeddingGenerated,
       performance: perfData,
       ...(indexNotRefreshed !== null && { index_refreshed: false }),
+      ...(retired.failed.length > 0 && { not_retired: retired.failed }),
       display: wrapDisplay(
         `${te} Created ${params.learning_type}: "${params.title}"\n${se}ID: ${learningId}` +
+        retired.lines.map((l) => `\n${l}`).join("") +
         (indexNotRefreshed !== null
           ? `\nRecall index NOT refreshed (${indexNotRefreshed}). The learning is saved; recall will find it after the next successful reload (retrying in the background).`
           : "")

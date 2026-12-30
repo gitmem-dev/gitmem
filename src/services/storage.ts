@@ -39,7 +39,7 @@ export interface StorageBackend {
   /**
    * Search for relevant scars
    */
-  search(query: string, k?: number): Promise<RelevantScar[]>;
+  search(query: string, k?: number, excludeTypes?: string[]): Promise<RelevantScar[]>;
 }
 
 /**
@@ -126,10 +126,10 @@ class LocalStorage implements StorageBackend {
     return storage.upsert(collection, data as Record<string, unknown> & { id: string });
   }
 
-  async search(query: string, k = 5): Promise<RelevantScar[]> {
+  async search(query: string, k = 5, excludeTypes: string[] = []): Promise<RelevantScar[]> {
     const { getLocalFileStorage } = await import("./local-file-storage.js");
     const storage = getLocalFileStorage();
-    return storage.keywordSearch(query, k);
+    return storage.keywordSearch(query, k, excludeTypes);
   }
 }
 

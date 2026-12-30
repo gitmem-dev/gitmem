@@ -18,6 +18,8 @@ export const CreateDecisionParamsSchema = z.object({
   linear_issue: z.string().max(100).optional(),
   session_id: z.string().max(100).optional(),
   project: ProjectSchema.optional(),
+  /** GIT-147: ids of the records this one replaces. They are retired once it is saved. */
+  supersedes: z.array(z.string().min(1)).max(50).optional(),
 });
 
 export type CreateDecisionParams = z.infer<typeof CreateDecisionParamsSchema>;

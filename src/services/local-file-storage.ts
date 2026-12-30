@@ -159,9 +159,9 @@ export class LocalFileStorage {
    * Field boosts: title (3x), keywords (2x), description (1x)
    * Uses stemming, IDF weighting, and document length normalization.
    */
-  async keywordSearch(query: string, k = 5): Promise<RelevantScar[]> {
+  async keywordSearch(query: string, k = 5, excludeTypes: string[] = []): Promise<RelevantScar[]> {
     const learnings = this.readCollection<Record<string, unknown>>("learnings")
-      .filter((l) => l.is_active !== false);
+      .filter((l) => l.is_active !== false && !excludeTypes.includes(String(l.learning_type || "scar")));
     if (learnings.length === 0) return [];
 
     // Build BM25 documents with field boosting

@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Update the package and restart your editor. Nothing to change on the database, on any version since 1.8.0.
+
+### Added
+
+- **Retire a scar or decision that is out of date.** Name the ones a new record replaces in `supersedes` on
+  `create_learning` or `create_decision`, or link two existing records with the new `retire_record` tool. When nothing
+  replaces it, give `retire_record` the evidence instead: a commit, a PR or the reason. A retired record leaves `recall`
+  and session start. `search` still finds it, marked with its replacement or the evidence. Nothing is deleted, and
+  `reopen_record` undoes it, or an `archive_learning`. Circular replacements and ones across projects are refused.
+  Works the same on free and Pro, and an upgrade from free to Pro keeps it. (GIT-147)
+- **Read past decisions.** `list_decisions` lists them by project, date or text, and opens one in full by ID. Before,
+  session start showed the last five days and nothing on Pro could show an older one. (GIT-147)
+- **Leave wins out of recall** with `GITMEM_RECALL_WINS=false`, or `include_wins: false` on one call. (GIT-147)
+
+### Changed
+
+- **`search` finds decisions on Pro**, as it already did on free. Decisions are matched on words, not meaning, and are
+  listed after the learnings on both. (GIT-147)
+
+### Known limits
+
+- Other gitmem servers on the same Pro database stop recalling a retired scar at their next refresh, within 15 minutes.
+  Versions before this one still show a retired decision at session start until it is five days old.
+
 ## [1.12.2] - 2026-12-29
 
 A patch release for Pro: update the package and restart your editor. If gitmem works for you today, there is nothing to

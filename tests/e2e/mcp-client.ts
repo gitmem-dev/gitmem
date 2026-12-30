@@ -420,11 +420,13 @@ export const DEV_TOOLS = [
  *   pro  = 75 - 2 - 4              = 69
  *   dev  = 34
  *
+ * GIT-147 added retire_record, reopen_record and list_decisions to every tier.
+ *
  * If these numbers change, a tool was added/removed from definitions.ts.
  * Note: Aliases are hidden by default. Set GITMEM_FULL_ALIASES=1 to show all.
  */
 export const EXPECTED_TOOL_COUNTS = {
-  free: 25,
-  pro: 30,
-  dev: 34,
+  free: 28,
+  pro: 33,
+  dev: 37,
 } as const;

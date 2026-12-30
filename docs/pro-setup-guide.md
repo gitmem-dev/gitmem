@@ -241,6 +241,8 @@ All tools work in both free and pro tiers. In free tier, data is stored locally 
 |------|-------------|
 | `create_learning` | Store a scar, win, or pattern (with embedding in pro) |
 | `create_decision` | Log a decision with rationale and alternatives |
+| `retire_record` | Take a scar or decision out of recall and session start: replaced, fixed, or no longer true |
+| `reopen_record` | Undo that |
 | `record_scar_usage` | Track when a scar was surfaced and how it was applied |
 
 ### Retrieval
@@ -252,6 +254,7 @@ All tools work in both free and pro tiers. In free tier, data is stored locally 
 | `reflect_scars` | End-of-session scar reflection (how each was handled) |
 | `search` | Search institutional memory by keyword or semantics |
 | `log` | Browse recent learnings chronologically |
+| `list_decisions` | Read decisions by project, date or text, or open one by ID |
 
 ### Threads
 

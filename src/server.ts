@@ -51,6 +51,10 @@ import { cleanupThreads } from "./tools/cleanup-threads.js";
 import type { CleanupThreadsParams } from "./tools/cleanup-threads.js";
 import { archiveLearning } from "./tools/archive-learning.js";
 import type { ArchiveLearningParams } from "./tools/archive-learning.js";
+import { retireRecord, reopenRecord } from "./tools/retire-record.js";
+import type { RetireRecordParams, ReopenRecordParams } from "./schemas/retire-record.js";
+import { listDecisions } from "./tools/list-decisions.js";
+import type { ListDecisionsParams } from "./schemas/list-decisions.js";
 import { contributeFeedback } from "./tools/contribute-feedback.js";
 import type { ContributeFeedbackParams } from "./schemas/contribute-feedback.js";
 import { indexDocs } from "./tools/index-docs.js";
@@ -286,6 +290,15 @@ export function createServer(): Server {
         case "gm-archive":
           result = await archiveLearning(toolArgs as unknown as ArchiveLearningParams);
           break;
+        case "retire_record":
+          result = await retireRecord(toolArgs as unknown as RetireRecordParams);
+          break;
+        case "reopen_record":
+          result = await reopenRecord(toolArgs as unknown as ReopenRecordParams);
+          break;
+        case "list_decisions":
+          result = await listDecisions(toolArgs as unknown as ListDecisionsParams);
+          break;
         case "contribute_feedback":
         case "gitmem-fb":
         case "gm-feedback":
@@ -315,6 +328,9 @@ export function createServer(): Server {
             { alias: "gitmem-cleanup", full: "cleanup_threads", description: "Triage threads by lifecycle health" },
             { alias: "gitmem-health", full: "health", description: "Show write health for fire-and-forget operations" },
             { alias: "gitmem-al", full: "archive_learning", description: "Archive a scar/win/pattern (is_active=false)" },
+            { alias: "retire_record", full: "retire_record", description: "Retire a learning or decision (replaced or resolved)" },
+            { alias: "reopen_record", full: "reopen_record", description: "Bring a retired learning or decision back" },
+            { alias: "list_decisions", full: "list_decisions", description: "Read decisions by project, date, text or ID" },
             { alias: "gitmem-graph", full: "graph_traverse", description: "Traverse knowledge graph over institutional memory" },
             { alias: "gitmem-fb", full: "contribute_feedback", description: "Submit feedback about gitmem (10/session limit)" },
             { alias: "gitmem-idx", full: "index_docs", description: "Index markdown docs for semantic search" },

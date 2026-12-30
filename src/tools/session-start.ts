@@ -12,6 +12,7 @@
  * createSessionRecord is fire-and-forget.
  */
 
+import { getRetirements } from "../services/record-lifecycle.js";
 import * as fs from "fs";
 import * as path from "path";
 import { v4 as uuidv4 } from "uuid";
@@ -322,6 +323,21 @@ async function loadRecentRapport(
 }
 
 /**
+ * Leave out retired decisions (GIT-147). Asked for on every start, not cached,
+ * so a retirement in another session counts at once. If it cannot be read the
+ * decisions are shown: one too many is better than none.
+ */
+async function withoutRetired<T extends { id: string }>(decisions: T[]): Promise<T[]> {
+  try {
+    const retired = await getRetirements(decisions.map((d) => d.id));
+    return decisions.filter((d) => !retired.has(d.id));
+  } catch (error) {
+    console.error("[session_start] Could not check for retired decisions:", error instanceof Error ? error.message : error);
+    return decisions;
+  }
+}
+
+/**
  * Load recent decisions with caching
  *
  * Returns timing and network call info for instrumentation.
@@ -340,25 +356,20 @@ async function loadRecentDecisions(
 
   try {
     // Use cached decisions query
-    // Fetch extra to account for date filtering
+    // Fetch extra: some will be retired (GIT-147)
     const { data: decisions, cache_hit, cache_age_ms } = await supabase.cachedListDecisions<DecisionRecord>(
       project,
-      limit + 5
+      limit + 17
     );
-
-    // Filter by project in memory if needed (ww-mcp filters may not work with views)
-    const filtered = project
-      ? decisions.filter((d) => d.project === project)
-      : decisions;
 
     // Time-scope to last 5 days — stale decisions add noise, not context
     const decisionCutoff = new Date();
     decisionCutoff.setDate(decisionCutoff.getDate() - 5);
     const decisionCutoffStr = decisionCutoff.toISOString().split("T")[0];
-    const timeScoped = filtered.filter((d) => d.decision_date >= decisionCutoffStr);
+    const timeScoped = await withoutRetired(decisions.filter((d) => d.decision_date >= decisionCutoffStr));
 
     const latency_ms = timer.stop();
-    console.error(`[session_start] Loaded ${decisions.length} decisions, ${filtered.length} after project filter, ${timeScoped.length} after 5-day scope, cache_hit=${cache_hit}`);
+    console.error(`[session_start] Loaded ${decisions.length} decisions, ${timeScoped.length} current from the last 5 days, cache_hit=${cache_hit}`);
 
     const result = timeScoped.slice(0, limit).map((d) => ({
       id: d.id,
@@ -561,13 +572,11 @@ async function sessionStartFree(
   try {
     const decisionRecords = await storage.query<DecisionRecord & Record<string, unknown>>("decisions", {
       order: "decision_date.desc",
-      limit: 8,
     });
     const freeDecisionCutoff = new Date();
     freeDecisionCutoff.setDate(freeDecisionCutoff.getDate() - 5);
     const freeDecisionCutoffStr = freeDecisionCutoff.toISOString().split("T")[0];
-    decisions = decisionRecords
-      .filter((d) => d.decision_date >= freeDecisionCutoffStr)
+    decisions = (await withoutRetired(decisionRecords.filter((d) => d.decision_date >= freeDecisionCutoffStr)))
       .slice(0, 3)
       .map((d) => ({
         id: d.id,

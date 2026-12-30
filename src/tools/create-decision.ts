@@ -29,6 +29,8 @@ import type {
   PerformanceBreakdown,
 } from "../types/index.js";
 import { writeResult, notStored } from "../services/write-result.js";
+import { refreshCaches } from "./retire-record.js";
+import { findReplaceable, retireReplaced, type StoredRecord } from "../services/record-lifecycle.js";
 
 /**
  * Execute create_decision tool
@@ -55,6 +57,20 @@ export async function createDecision(
     project: params.project || getProject() || "default",
     created_at: new Date().toISOString(),
   };
+
+  let replaced: StoredRecord[] = [];
+  try {
+    replaced = await findReplaceable(params.supersedes ?? [], decisionData.project as string);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      ...notStored(),
+      decision_id: "",
+      errors: [message],
+      performance: buildPerformanceData("create_decision", timer.stop(), 0),
+      display: wrapDisplay(`Failed to log decision, nothing was saved. supersedes: ${message}`),
+    };
+  }
 
   try {
     const breakdown: PerformanceBreakdown = {};
@@ -119,6 +135,10 @@ export async function createDecision(
       };
     }
 
+    // GIT-147: retire what this decision replaces.
+    const retired = await retireReplaced(replaced, decisionId);
+    const refreshNote = await refreshCaches(replaced);
+
     const latencyMs = timer.stop();
     const perfData = buildPerformanceData("create_decision", latencyMs, 1, {
       breakdown,
@@ -145,7 +165,8 @@ export async function createDecision(
       ...writeResult(hasSupabase()),
       decision_id: decisionId,
       performance: perfData,
-      display: wrapDisplay(`Decision logged: "${params.title}"\nID: ${decisionId}`),
+      ...(retired.failed.length > 0 && { not_retired: retired.failed }),
+      display: wrapDisplay([`Decision logged: "${params.title}"`, `ID: ${decisionId}`, ...retired.lines].join("\n") + refreshNote),
     };
   } catch (error) {
     console.error("[create_decision] Failed:", error);

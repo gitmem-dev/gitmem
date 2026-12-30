@@ -358,6 +358,8 @@ export interface CreateLearningParams {
   why_this_matters?: string;
   action_protocol?: string[];
   self_check_criteria?: string[];
+  /** GIT-147: ids of the records this one replaces. */
+  supersedes?: string[];
 }
 
 export interface CreateLearningResult extends WriteResult {
@@ -365,6 +367,8 @@ export interface CreateLearningResult extends WriteResult {
   embedding_generated: boolean;
   /** GIT-118: false when the recall index could not be refreshed after the write. */
   index_refreshed?: boolean;
+  /** GIT-147: records named in supersedes that are still active because retiring them failed. */
+  not_retired?: string[];
   /** Error details when success=false */
   errors?: string[];
   display?: string;
@@ -382,10 +386,16 @@ export interface CreateDecisionParams {
   linear_issue?: string;
   session_id?: string;
   project?: Project;
+  /** GIT-147: ids of the records this one replaces. */
+  supersedes?: string[];
 }
 
 export interface CreateDecisionResult extends WriteResult {
   decision_id: string;
+  /** GIT-147: records named in supersedes that are still active because retiring them failed. */
+  not_retired?: string[];
+  /** Error details when success=false */
+  errors?: string[];
   display?: string;
   performance: PerformanceData;
 }

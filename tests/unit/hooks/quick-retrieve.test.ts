@@ -219,7 +219,7 @@ describe("quickRetrieve", () => {
 
       expect(result).not.toBeNull();
       expect(result).toContain("Vector result");
-      expect(localScarSearch).toHaveBeenCalledWith("test query", 3, "default");
+      expect(localScarSearch).toHaveBeenCalledWith("test query", 3, "default", []);
     });
 
     it("uses matchCount=5 for full retrieval level", async () => {
@@ -229,7 +229,7 @@ describe("quickRetrieve", () => {
 
       await quickRetrieve("test query", "full");
 
-      expect(localScarSearch).toHaveBeenCalledWith("test query", 5, "default");
+      expect(localScarSearch).toHaveBeenCalledWith("test query", 5, "default", []);
     });
   });
 

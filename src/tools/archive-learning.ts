@@ -18,7 +18,10 @@ import { getLocalVectorSearch } from "../services/local-vector-search.js";
 import { Timer } from "../services/metrics.js";
 import { wrapDisplay } from "../services/display-protocol.js";
 import { writeResult, notStored } from "../services/write-result.js";
+import { uuidRangeForPrefix } from "../services/record-lifecycle.js";
 import type { WriteResult } from "../types/index.js";
+
+export { uuidRangeForPrefix };
 
 export interface ArchiveLearningParams {
   /** UUID or short ID prefix of the learning to archive */
@@ -38,16 +41,6 @@ export interface ArchiveLearningResult extends WriteResult {
 }
 
 const FULL_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * GIT-119: the UUIDs a hex prefix covers, as an inclusive range. uuid values
- * order bytewise, i.e. by their hex digits, so prefix+"000…" .. prefix+"fff…"
- * is exactly the set that starts with the prefix.
- */
-export function uuidRangeForPrefix(prefix: string): [string, string] {
-  const fmt = (hex: string) => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-  return [fmt(prefix.padEnd(32, "0")), fmt(prefix.padEnd(32, "f"))];
-}
 
 /** Ids in the warm local vector index (empty when it is not loaded). */
 function localIndexIds(): string[] {

@@ -174,7 +174,7 @@ export function validateToolArgs(name: string, args: Record<string, unknown>): s
     return null;
   }
 
-  const errors = result.error.errors.map(
+  const errors = result.error.issues.map(
     (e) => `${e.path.length > 0 ? e.path.join(".") + ": " : ""}${e.message}`
   );
   return `Invalid parameters for ${canonical}: ${errors.join("; ")}`;

@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quiet mode.** `GITMEM_QUIET=1` drops the color, the logo and the instruction to repeat every result word for word.
   The content is the same. (OD-684)
 
+### Security
+
+- **Container scans no longer flag zod.** gitmem now uses zod 4.6.6 or later, the first version with the fix for
+  GHSA-mrhx-c7xc-m3w5 (CVE-2023-54404). You can drop the ignore entry from your scanner. Nothing changes in how tools
+  read their input; messages about wrong input are worded a little differently. (GIT-146)
+
 ## [1.13.1] - 2026-12-29
 
 Update the package, run `npx gitmem-mcp init` again in each repo, and restart your editor. Nothing to change on the

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-30
+
+Run `npx gitmem-mcp init` again in each repo to get the new hook scripts. Nothing to change on the database.
+
 ### Fixed
 
 - **Two chats in the same project no longer share one gitmem session.** The Claude desktop app and Cursor run one gitmem

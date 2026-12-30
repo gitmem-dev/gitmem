@@ -19,12 +19,13 @@ import { createInterface } from "readline/promises";
 import { getCache } from "../services/cache.js";
 import { withLockSync } from "../services/file-lock.js";
 import { getGitmemDir } from "../services/gitmem-dir.js";
+import { readStoreFile } from "../services/local-file-storage.js";
 import { configuredProject, DEFAULT_PROJECT } from "../services/project.js";
 import { LINK_TABLE } from "../services/record-lifecycle.js";
 import { supportedColumns } from "../services/store-columns.js";
 import { directPatch, directQuery, isConfigured, safeInFilter } from "../services/supabase-client.js";
 import { getTableName, hasSupabase } from "../services/tier.js";
-import { replaceFileSync } from "../services/windows-files.js";
+import { writeWholeFileSync } from "../services/windows-files.js";
 
 /** Rows per read. Reading goes on until an empty page, so a lower cap in the store only costs requests. */
 const PAGE = 500;
@@ -103,7 +104,7 @@ function tableStore(kind: Kind, table: string): Store {
     kind,
     async read(project, withText) {
       // Never `select=*`: it would fetch every embedding. A text column the store lacks is left out.
-      const optional = withText ? [...(await supportedColumns(table, text))] : [];
+      const optional = withText ? [...(await supportedColumns(table, text, true))] : [];
       const columns = ["id", "project", ...(title ? [title] : []), ...refs, ...optional];
       const rows: Row[] = [];
       for (const tag of tagsOf(project)) rows.push(...(await readAll(table, columns, inProject(tag))));
@@ -128,12 +129,7 @@ function tableStore(kind: Kind, table: string): Store {
 // --- Free tier: files ---
 
 function fileStore(kind: Kind, file: string): Store {
-  const readRows = (): Row[] => {
-    if (!fs.existsSync(file)) return [];
-    const rows = JSON.parse(fs.readFileSync(file, "utf-8"));
-    if (!Array.isArray(rows)) throw new Error(`${file} is not a list of records`);
-    return rows;
-  };
+  const readRows = () => readStoreFile<Row>(file);
   const isIn = (r: Row, project: string | null) => (r.project ?? null) === project;
   return {
     kind,
@@ -151,9 +147,7 @@ function fileStore(kind: Kind, file: string): Store {
           const { project: _old, ...rest } = r;
           return to === null ? rest : { ...r, project: to };
         });
-        const tmp = `${file}.${process.pid}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(rows, null, 2));
-        replaceFileSync(tmp, file);
+        writeWholeFileSync(file, JSON.stringify(rows, null, 2));
       });
     },
     async idsIn(ids, project) {
@@ -165,6 +159,11 @@ function fileStore(kind: Kind, file: string): Store {
 
 function openStores(): Store[] {
   const root = getGitmemDir();
+  // A terminal does not have the variables an MCP client gives the server, so
+  // what is about to be changed may not be the store the user has in mind.
+  console.log(hasSupabase()
+    ? "Store: your Supabase database (Pro)"
+    : `Store: local files in ${root} (free tier). If you are on Pro, set the variables from your client's config in this terminal first.`);
   // The docs index is a local file on every tier.
   const docs = fileStore("docs", path.join(root, "docs-index.json"));
   if (hasSupabase()) {
@@ -339,6 +338,21 @@ async function confirmed(question: string, yes: boolean): Promise<boolean> {
   return false;
 }
 
+/**
+ * What the store holds after the writes, or null when it cannot be asked.
+ * Usually that is the same outage that stopped the writes, so say both.
+ */
+async function readBack(failure: unknown, count: () => Promise<Outcome[]>): Promise<Outcome[] | null> {
+  if (failure) console.error(`The store refused a write: ${describe(failure)}`);
+  try {
+    return await count();
+  } catch (error) {
+    console.error(`Could not read back what is in the store now: ${describe(error)}`);
+    console.error("Some records may have been changed and others not. Running the same command again does the rest.");
+    return null;
+  }
+}
+
 /** Lists cached under the old project would be shown until they expire. */
 async function clearResultCache(): Promise<void> {
   if (hasSupabase()) await getCache().clear();
@@ -398,14 +412,17 @@ async function move(from: string, to: string, match: string | null, { dryRun, ye
   await clearResultCache();
 
   console.log(`Undo file: ${undoPath}`);
-  const outcome: Outcome[] = [];
-  for (const store of affected) {
-    const ids = selection.get(store.kind)!.map((r) => r.id);
-    outcome.push({ kind: store.kind, done: (await store.idsIn(ids, to)).length, asked: ids.length });
-  }
+  const outcome = await readBack(failure, async () => {
+    const counts: Outcome[] = [];
+    for (const store of affected) {
+      const ids = selection.get(store.kind)!.map((r) => r.id);
+      counts.push({ kind: store.kind, done: (await store.idsIn(ids, to)).length, asked: ids.length });
+    }
+    return counts;
+  });
+  if (!outcome) return false;
   console.log(`Read back from the store, now in "${to}":`);
   const complete = printOutcome(outcome, "moved");
-  if (failure) console.error(`The store refused a write: ${describe(failure)}`);
   if (!complete) {
     console.error("NOT everything was moved. Running the same command again moves the rest.");
     return false;
@@ -456,11 +473,14 @@ async function undoMove(file: string, { dryRun, yes }: Options): Promise<boolean
   }
   await clearResultCache();
 
-  const outcome: Outcome[] = [];
-  for (const w of work) outcome.push({ kind: w.store.kind, done: (await w.store.idsIn(w.ids, w.project)).length, asked: w.ids.length });
+  const outcome = await readBack(failure, async () => {
+    const counts: Outcome[] = [];
+    for (const w of work) counts.push({ kind: w.store.kind, done: (await w.store.idsIn(w.ids, w.project)).length, asked: w.ids.length });
+    return counts;
+  });
+  if (!outcome) return false;
   console.log("Read back from the store:");
   const complete = printOutcome(perKind(outcome), "restored");
-  if (failure) console.error(`The store refused a write: ${describe(failure)}`);
   if (!complete) console.error("NOT everything was restored. Running the same command again restores the rest.");
   return complete && !failure;
 }

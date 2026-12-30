@@ -66,8 +66,10 @@ export function namedProject(cwd = process.cwd()) {
 }
 
 /**
- * GIT-144: a project name for a repo that has none, from its folder; or null
- * when that could hide records already saved under "default".
+ * GIT-144: a project name for a repo that has none, or null when that could
+ * hide records already saved under "default". The name its sessions already
+ * use, passed with each call or set in the client's config, and otherwise that
+ * of its folder.
  *
  * Threads are not looked at: on the free tier they show in every project. A
  * Pro store cannot be asked from here, so it always counts as holding records.
@@ -85,5 +87,8 @@ export function suggestProjectName(cwd, starterIds) {
     if (!Array.isArray(records)) return null;
     if (records.some((r) => (r?.project || "default") === "default" && !starterIds.has(r?.id))) return null;
   }
+  const sessions = readJson(join(store, "sessions.json"));
+  const used = Array.isArray(sessions) ? sessions.findLast((s) => s?.cwd === cwd && s.project)?.project : null;
+  if (used) return used;
   return basename(cwd).replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/g, "") || null;
 }

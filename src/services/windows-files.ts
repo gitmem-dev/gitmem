@@ -49,3 +49,18 @@ export function replaceFileSync(tmp: string, dest: string): void {
     throw error;
   }
 }
+
+/**
+ * Replace the contents of a file in one step, so a process that dies half way
+ * leaves the old file and not half a new one. Keeps the file's permissions,
+ * and a link stays a link: a store file can point into a synced folder.
+ */
+export function writeWholeFileSync(file: string, contents: string): void {
+  const target = fs.existsSync(file) ? fs.realpathSync(file) : file;
+  const tmp = `${target}.${process.pid}.tmp`;
+  const mode = fs.existsSync(target) ? fs.statSync(target).mode & 0o777 : undefined;
+  fs.writeFileSync(tmp, contents, "utf-8");
+  // Not as an option of the write: there the umask would still take bits away.
+  if (mode !== undefined) fs.chmodSync(tmp, mode);
+  replaceFileSync(tmp, target);
+}

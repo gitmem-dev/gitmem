@@ -12,6 +12,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { randomUUID as uuidv4 } from "crypto";
 import { withLockSync } from "./file-lock.js";
+import { writeWholeFileSync } from "./windows-files.js";
 import { getGitmemDir } from "./gitmem-dir.js";
 import { bm25Search, type BM25Document } from "./bm25.js";
 import { embed as generateEmbedding, isEmbeddingAvailable } from "./embedding.js";
@@ -100,7 +101,7 @@ function writeLocalIndex(chunks: IndexedDocChunk[]): void {
     console.error("[doc-index] Warning: docs-index.json exceeds 20MB");
   }
 
-  fs.writeFileSync(indexPath, json, "utf-8");
+  writeWholeFileSync(indexPath, json);
 }
 
 /** Hold this while reading the index in order to write it back. */

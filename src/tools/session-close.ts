@@ -286,7 +286,7 @@ async function sessionCloseFree(
     }
 
     const sessionData: Record<string, unknown> = {
-      ...(existingSession || {}),
+      ...(existingSession || { project: configuredProject().project }),
       id: sessionId,
       close_compliance: closeCompliance,
     };

@@ -447,7 +447,7 @@ function stepProject() {
   }
   projectName = suggestProjectName(cwd, starterIds);
   if (projectName) {
-    log(CHECK, `${dryRun ? "Would name" : "Named"} this project "${projectName}", after its folder`, "For another name, run npx gitmem-mcp init --project <name>");
+    log(CHECK, `${dryRun ? "Would name" : "Named"} this project "${projectName}"`, "For another name, run npx gitmem-mcp init --project <name>");
   } else {
     log(WARN, 'No project name set, so this repo saves to "default"', "To name it, run npx gitmem-mcp init --project <name>. To move records it already has, see npx gitmem-mcp migrate-project --help");
   }

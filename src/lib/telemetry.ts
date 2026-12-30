@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync, existsSync, appendFileSync, mkdirSync } fr
 import { join } from "path";
 import { randomBytes } from "crypto";
 import { platform } from "os";
+import { readSecret } from "../services/license.js";
 
 interface TelemetryConfig {
   enabled: boolean;
@@ -230,7 +231,7 @@ export class Telemetry {
    * Detect tier (free vs pro)
    */
   private detectTier(): "free" | "pro" {
-    return process.env.SUPABASE_URL ? "pro" : "free";
+    return readSecret("SUPABASE_URL") ? "pro" : "free";
   }
 
   /**

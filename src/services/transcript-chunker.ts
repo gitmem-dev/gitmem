@@ -9,7 +9,7 @@
 
 import * as supabase from "./supabase-client.js";
 import { getTableName } from "./tier.js";
-import { getProConfig, getOpenRouterUrl } from "./license.js";
+import { getProConfig, getOpenRouterUrl, readSecret } from "./license.js";
 import type { Project } from "../types/index.js";
 
 // OpenRouter API configuration (same as local-vector-search); the URL comes from
@@ -64,7 +64,7 @@ function normalize(vec: number[]): number[] {
  */
 /** @internal exported for tests */
 export async function generateEmbedding(text: string): Promise<number[]> {
-  const apiKey = process.env.OPENROUTER_API_KEY || getProConfig().openrouterKey;
+  const apiKey = readSecret("OPENROUTER_API_KEY");
   if (!apiKey) {
     throw new Error("No OpenRouter key configured (set OPENROUTER_API_KEY env var or run: npx gitmem-mcp activate)");
   }

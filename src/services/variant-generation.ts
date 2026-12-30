@@ -18,7 +18,7 @@
  */
 
 import * as supabase from "./supabase-client.js";
-import { getProConfig, getOpenRouterUrl } from "./license.js";
+import { getOpenRouterUrl, readSecret } from "./license.js";
 
 // --- Pipeline versioning ---
 // Bump PIPELINE_VERSION when changing the prompt, model, or generation logic.
@@ -129,7 +129,7 @@ function buildUserPrompt(scar: ScarData): string {
  */
 /** @internal exported for tests */
 export async function generateWithLLM(scar: ScarData): Promise<LLMVariantOutput | null> {
-  const apiKey = process.env.OPENROUTER_API_KEY || getProConfig().openrouterKey;
+  const apiKey = readSecret("OPENROUTER_API_KEY");
   if (!apiKey) {
     console.error("[variant-generation] No OpenRouter key (env or config.json) — falling back to deterministic");
     return null;

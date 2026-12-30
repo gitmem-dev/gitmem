@@ -258,20 +258,34 @@ function log(icon, main, detail) {
 }
 
 function buildMcpConfig() {
+  // A _FILE variable is passed on as the path it holds; the secret itself is not
+  // copied into the client's config.
+  const files = {};
+  for (const name of ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]) {
+    const filePath = process.env[`${name}_FILE`];
+    if (filePath && !process.env[name]) files[`${name}_FILE`] = filePath;
+  }
+
   const supabaseUrl = process.env.SUPABASE_URL;
-  if (!supabaseUrl) {
+  if (!supabaseUrl && !files.SUPABASE_URL_FILE) {
     return { command: "npx", args: ["-y", "gitmem-mcp@latest"] };
+  }
+
+  const env = supabaseUrl ? { SUPABASE_URL: supabaseUrl } : {};
+  // A placeholder would win over the file, so there is none next to a _FILE.
+  if (!files.SUPABASE_SERVICE_ROLE_KEY_FILE) {
+    env.SUPABASE_SERVICE_ROLE_KEY =
+      process.env.SUPABASE_SERVICE_ROLE_KEY || "<your-service-role-key>";
+  }
+  if (process.env.OPENAI_API_KEY) {
+    env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+  } else if (!files.OPENAI_API_KEY_FILE && !files.OPENROUTER_API_KEY_FILE) {
+    env.OPENAI_API_KEY = "<your-openai-key-or-remove>";
   }
   return {
     command: "npx",
     args: ["-y", "gitmem-mcp@latest"],
-    env: {
-      SUPABASE_URL: supabaseUrl,
-      SUPABASE_SERVICE_ROLE_KEY:
-        process.env.SUPABASE_SERVICE_ROLE_KEY || "<your-service-role-key>",
-      OPENAI_API_KEY:
-        process.env.OPENAI_API_KEY || "<your-openai-key-or-remove>",
-    },
+    env: { ...env, ...files },
   };
 }
 

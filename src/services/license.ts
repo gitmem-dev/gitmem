@@ -3,11 +3,11 @@
  *
  * Detection chain:
  *   1. GITMEM_TIER env var (explicit override — testing/dev)
- *   2. api_key in config.json or GITMEM_API_KEY env var:
+ *   2. License key (GITMEM_API_KEY, its _FILE or config.json; see readSecret):
  *      a. Check license-cache.json → if valid + not expired (72h) → return cached tier
  *      b. No cache → optimistic "pro" (validated async in runServer)
- *   3. No key + no SUPABASE_URL + no config.supabase_url → free
- *   4. No key + SUPABASE_URL set (env var) → pro (backward compat for us)
+ *   3. No key + no Supabase URL (same three places) → free
+ *   4. No key + Supabase URL → pro (backward compat for us)
  *
  * Async validation (validateLicense()):
  *   - Called in runServer() startup (non-blocking)
@@ -51,56 +51,177 @@ interface LicenseCache {
 }
 
 /**
- * Get license key from env var or config.json
+ * The credentials gitmem reads, with the config.json field `activate` saves each
+ * one in and an older name that is still accepted.
  */
-export function getLicenseKey(): string | null {
-  // Env var takes priority
-  const envKey = process.env.GITMEM_API_KEY;
-  if (envKey) return envKey;
+const SECRETS = {
+  SUPABASE_URL: { configField: "supabase_url" },
+  SUPABASE_SERVICE_ROLE_KEY: { configField: "supabase_key", alias: "SUPABASE_KEY" },
+  OPENROUTER_API_KEY: { configField: "openrouter_key" },
+  OPENAI_API_KEY: {},
+  GITMEM_API_KEY: { configField: "api_key" },
+} satisfies Record<string, SecretSpec>;
 
-  // Read from config.json
-  try {
-    const configPath = path.join(getGitmemDir(), "config.json");
-    if (fs.existsSync(configPath)) {
-      const raw = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-      if (raw.api_key && typeof raw.api_key === "string") {
-        return raw.api_key;
-      }
+interface SecretSpec {
+  configField?: string;
+  alias?: string;
+}
+
+export type SecretName = keyof typeof SECRETS;
+
+export interface SecretLookup {
+  /** Empty when the source is "none" or "unusable". */
+  value: string;
+  /** "unusable": a `<NAME>_FILE` variable is set, but its file gives no value. */
+  source: "env" | "file" | "config" | "none" | "unusable";
+  /** The variable that decided it, e.g. SUPABASE_KEY or OPENAI_API_KEY_FILE. Never a value. */
+  variable?: string;
+}
+
+// Each secret file is read once per process, failures included, so hot paths do
+// not re-read it and every part of the server sees the same value. A rotated
+// file is picked up on restart. null = unusable (already warned).
+const secretFiles = new Map<string, string | null>();
+
+/** Forget what the secret files held (for testing). */
+export function resetSecretFiles(): void {
+  secretFiles.clear();
+}
+
+/** Why the contents cannot be used, or null. Never quotes them. */
+function secretFileProblem(name: string, contents: string): string | null {
+  if (!contents) return "the file is empty";
+  // fetch() quotes a header value it refuses in its error, so a file with more
+  // than one line must not get that far.
+  if (/[\s\u0000-\u001f\u007f]/.test(contents)) return "the file must hold one value and nothing else";
+  if (name === "SUPABASE_URL") {
+    // fetch() also quotes a URL it refuses, which would show a key put in the wrong file.
+    try {
+      const url = new URL(contents);
+      if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password) return null;
+    } catch {
+      // Not a URL
     }
-  } catch {
-    // File doesn't exist or is invalid
+    return "the file does not hold a plain http(s) URL";
   }
   return null;
 }
 
+/** The trimmed contents of the file `<name>_FILE` names, or null after one warning. */
+function readSecretFile(name: string, filePath: string): string | null {
+  const cacheKey = `${name}\n${filePath}`;
+  const cached = secretFiles.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  let contents = "";
+  let problem: string | null;
+  try {
+    contents = fs.readFileSync(filePath, "utf-8").trim();
+    problem = secretFileProblem(name, contents);
+  } catch (err) {
+    // The code only: the full message quotes the path, which is the key itself
+    // when someone puts a key in the _FILE variable by mistake.
+    problem = `cannot read the file: ${(err as NodeJS.ErrnoException).code ?? "unknown error"}`;
+  }
+  if (problem) {
+    console.error(
+      `[gitmem:secrets] ${name}_FILE is not usable (${problem}); ${name} counts as not set and no other source is used for it.`
+    );
+  }
+
+  const value = problem ? null : contents;
+  secretFiles.set(cacheKey, value);
+  return value;
+}
+
 /**
- * Get Pro config (Supabase + OpenRouter credentials) from config.json
- * Env vars override config.json values.
+ * Look a credential up in the environment only: the variable, else the file
+ * `<NAME>_FILE` names, else the same two for the older name.
+ *
+ * A `<NAME>_FILE` that is set but unusable ends the search. Going on would run
+ * gitmem with a credential from another source, such as an old key in
+ * config.json, without anyone noticing.
+ */
+export function findSecretInEnv(name: SecretName): SecretLookup {
+  const { alias }: SecretSpec = SECRETS[name];
+  for (const variable of alias ? [name, alias] : [name]) {
+    const value = process.env[variable];
+    if (value) return { value, source: "env", variable };
+
+    const filePath = (process.env[`${variable}_FILE`] ?? "").trim();
+    if (filePath) {
+      const contents = readSecretFile(variable, filePath);
+      return { value: contents ?? "", source: contents === null ? "unusable" : "file", variable: `${variable}_FILE` };
+    }
+  }
+  return { value: "", source: "none" };
+}
+
+/** config.json as an object, or {} when it is missing or invalid. */
+function readSavedConfig(): Record<string, unknown> {
+  try {
+    const configPath = path.join(getGitmemDir(), "config.json");
+    if (fs.existsSync(configPath)) {
+      return (JSON.parse(fs.readFileSync(configPath, "utf-8")) as Record<string, unknown> | null) ?? {};
+    }
+  } catch {
+    // File doesn't exist or is invalid
+  }
+  return {};
+}
+
+/** findSecretInEnv, then config.json. Pass `saved` to look several up in one read of it. */
+export function findSecret(name: SecretName, saved?: Record<string, unknown>): SecretLookup {
+  const found = findSecretInEnv(name);
+  const { configField }: SecretSpec = SECRETS[name];
+  if (found.source !== "none" || !configField) return found;
+
+  const value = (saved ?? readSavedConfig())[configField];
+  return value && typeof value === "string" ? { value, source: "config" } : found;
+}
+
+/**
+ * The one way to read a credential: environment variable, else the file
+ * `<NAME>_FILE` names, else config.json. Empty string when there is none.
+ * tests/unit/secret-reads.test.ts fails on a direct environment read elsewhere.
+ */
+export function readSecret(name: SecretName): string {
+  return findSecret(name).value;
+}
+
+/** The `_FILE` variables that are set but unusable, e.g. ["SUPABASE_URL_FILE"]. Names only. */
+export function unusableSecretFiles(): string[] {
+  return (Object.keys(SECRETS) as SecretName[])
+    .map((name) => findSecretInEnv(name))
+    .filter((found) => found.source === "unusable")
+    .map((found) => found.variable as string);
+}
+
+/**
+ * Get the license key (readSecret), or null when there is none
+ */
+export function getLicenseKey(): string | null {
+  return readSecret("GITMEM_API_KEY") || null;
+}
+
+/**
+ * Get Pro config (Supabase + OpenRouter credentials), each resolved like readSecret
  */
 export function getProConfig(): {
   supabaseUrl: string;
   supabaseKey: string;
   openrouterKey: string;
 } {
-  let supabaseUrl = process.env.SUPABASE_URL || "";
-  let supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
-  let openrouterKey = process.env.OPENROUTER_API_KEY || "";
-
-  // Fall back to config.json
-  try {
-    const configPath = path.join(getGitmemDir(), "config.json");
-    if (fs.existsSync(configPath)) {
-      const raw = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-      if (!supabaseUrl && raw.supabase_url) supabaseUrl = raw.supabase_url;
-      if (!supabaseKey && raw.supabase_key) supabaseKey = raw.supabase_key;
-      if (!openrouterKey && raw.openrouter_key) openrouterKey = raw.openrouter_key;
-    }
-  } catch {
-    // File doesn't exist or is invalid
-  }
-
-  return { supabaseUrl, supabaseKey, openrouterKey };
+  const saved = readSavedConfig();
+  return {
+    supabaseUrl: findSecret("SUPABASE_URL", saved).value,
+    supabaseKey: findSecret("SUPABASE_SERVICE_ROLE_KEY", saved).value,
+    openrouterKey: findSecret("OPENROUTER_API_KEY", saved).value,
+  };
 }
+
+/** OpenAI's own base URL; `/embeddings` and `/models` are added to it. */
+export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
 /** OpenRouter's own base URL; `/embeddings`, `/chat/completions` and `/models` are added to it. */
 export const DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
@@ -187,6 +308,16 @@ export function getOpenRouterBaseUrl(): string | null {
 export function getOpenRouterUrl(endpoint: "embeddings" | "chat/completions" | "models"): string | null {
   const base = getOpenRouterBaseUrl();
   return base === null ? null : `${base}/${endpoint}`;
+}
+
+/**
+ * Full URL for an OpenAI endpoint, under OPENAI_BASE_URL or the default. Same rules
+ * as OPENROUTER_BASE_URL (readBaseUrlFromEnv): null when the value is unusable, and
+ * callers must then make no OpenAI request: never fall back to api.openai.com.
+ */
+export function getOpenAiUrl(endpoint: "embeddings" | "models"): string | null {
+  const base = readBaseUrlFromEnv("OPENAI_BASE_URL", "OpenAI calls are off until it is fixed", "the OpenAI key");
+  return base === null ? null : `${base ?? DEFAULT_OPENAI_BASE_URL}/${endpoint}`;
 }
 
 /**

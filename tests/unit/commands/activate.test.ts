@@ -8,6 +8,8 @@
  * - --no-save-keys writes none of the credentials, keeps what is already there,
  *   and is accepted before or after the license key
  * - without the option the credentials are saved as before
+ * - a credential from a file (_FILE) is used but never saved, and an unusable
+ *   file stops the command before anything is sent
  *
  * fetch is stubbed and the store is a temp folder: no network, no real store.
  */
@@ -26,7 +28,8 @@ vi.mock("../../../src/services/gitmem-dir.js", () => ({
   getInstallId: () => null,
 }));
 
-vi.mock("../../../src/services/license.js", () => ({
+vi.mock("../../../src/services/license.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/services/license.js")>()),
   validateLicense: vi.fn(),
   clearLicenseCache: vi.fn(),
 }));
@@ -46,7 +49,7 @@ vi.mock("fs", async (importOriginal) => {
 });
 
 import { main } from "../../../src/commands/activate.js";
-import { validateLicense } from "../../../src/services/license.js";
+import { resetSecretFiles, validateLicense } from "../../../src/services/license.js";
 
 const isWindows = process.platform === "win32";
 const CREDENTIAL_KEYS = ["api_key", "supabase_url", "supabase_key", "openrouter_key", "database_url"];
@@ -70,7 +73,8 @@ describe("activate command", () => {
     fs.mkdirSync(WORK_DIR, { recursive: true });
 
     for (const name of ["GITMEM_API_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "OPENROUTER_API_KEY",
-      "OPENROUTER_BASE_URL", "GITMEM_LICENSE_URL", "DATABASE_URL", "SUPABASE_ACCESS_TOKEN"]) {
+      "OPENROUTER_BASE_URL", "GITMEM_LICENSE_URL", "DATABASE_URL", "SUPABASE_ACCESS_TOKEN", "SUPABASE_KEY", "GITMEM_API_KEY_FILE", "SUPABASE_URL_FILE",
+      "SUPABASE_SERVICE_ROLE_KEY_FILE", "OPENROUTER_API_KEY_FILE"]) {
       vi.stubEnv(name, undefined);
     }
     for (const [name, value] of Object.entries(ENV_VALUES)) vi.stubEnv(name, value);
@@ -229,6 +233,74 @@ describe("activate command", () => {
       expect(config.supabase_key).toBe(ENV_VALUES.SUPABASE_SERVICE_ROLE_KEY);
       expect(config.openrouter_key).toBe(ENV_VALUES.OPENROUTER_API_KEY);
       expect(out).not.toContain("Credentials not saved");
+    });
+  });
+
+  describe("credentials from files (GIT-141)", () => {
+    const FILES_DIR = `${TEST_DIR}-files`;
+    const useFiles = (names: string[]) => {
+      fs.mkdirSync(FILES_DIR, { recursive: true });
+      for (const name of names) {
+        fs.writeFileSync(path.join(FILES_DIR, name), `${ENV_VALUES[name as keyof typeof ENV_VALUES]}\n`);
+        vi.stubEnv(name, undefined);
+        vi.stubEnv(`${name}_FILE`, path.join(FILES_DIR, name));
+      }
+    };
+
+    beforeEach(() => resetSecretFiles());
+    afterEach(() => fs.rmSync(FILES_DIR, { recursive: true, force: true }));
+
+    it("uses them, saves none of them, and says which", async () => {
+      useFiles(Object.keys(ENV_VALUES));
+
+      await main([]);
+
+      expect(vi.mocked(validateLicense).mock.calls[0][0]).toBe(ENV_VALUES.GITMEM_API_KEY);
+      const supabaseCalls = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith(ENV_VALUES.SUPABASE_URL));
+      expect(supabaseCalls.length).toBeGreaterThan(0);
+      expect((supabaseCalls[0][1]?.headers as Record<string, string>).apikey).toBe(ENV_VALUES.SUPABASE_SERVICE_ROLE_KEY);
+      for (const key of CREDENTIAL_KEYS) expect(readConfig()).not.toHaveProperty(key);
+      expect(out).toContain(
+        "Not saved, because they come from a file: GITMEM_API_KEY_FILE, SUPABASE_URL_FILE, SUPABASE_SERVICE_ROLE_KEY_FILE, OPENROUTER_API_KEY_FILE"
+      );
+      for (const value of [ENV_VALUES.GITMEM_API_KEY, ENV_VALUES.SUPABASE_SERVICE_ROLE_KEY, ENV_VALUES.OPENROUTER_API_KEY]) {
+        expect(out).not.toContain(value);
+      }
+    });
+
+    it("still saves the ones from plain variables, and names an old saved key a file replaces", async () => {
+      fs.writeFileSync(configPath, JSON.stringify({ supabase_key: "old-saved-key" }));
+      useFiles(["SUPABASE_SERVICE_ROLE_KEY"]);
+
+      await main([]);
+
+      const config = readConfig();
+      expect(config.api_key).toBe(ENV_VALUES.GITMEM_API_KEY);
+      expect(config.supabase_url).toBe(ENV_VALUES.SUPABASE_URL);
+      expect(config.openrouter_key).toBe(ENV_VALUES.OPENROUTER_API_KEY);
+      expect(config.supabase_key).toBe("old-saved-key");
+      expect(out).toContain("supabase_key from an earlier activate is still in");
+      expect(out).not.toContain("old-saved-key");
+    });
+
+    it("stops before the license check when a file is unusable, and writes nothing", async () => {
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY_FILE", path.join(FILES_DIR, "missing"));
+
+      await expect(main([])).rejects.toThrow("process.exit called");
+
+      expect(validateLicense).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(fs.existsSync(configPath)).toBe(false);
+    });
+
+    it("does not start taking the older name SUPABASE_KEY", async () => {
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+      vi.stubEnv("SUPABASE_KEY", "older-name-key");
+
+      await main([]);
+
+      expect(readConfig()).not.toHaveProperty("supabase_key");
     });
   });
 });

@@ -82,7 +82,8 @@ import {
   hasBatchOperations,
   hasTranscripts,
 } from "./services/tier.js";
-import { getLicenseKey, validateLicense } from "./services/license.js";
+import { getLicenseKey, unusableSecretFiles, validateLicense } from "./services/license.js";
+import { formatEmbeddingLine, getEmbeddingState } from "./services/embedding.js";
 import { getInstallId } from "./services/gitmem-dir.js";
 import { getRegisteredTools } from "./tools/definitions.js";
 import { validateToolArgs } from "./schemas/registry.js";
@@ -392,10 +393,18 @@ export function createServer(): Server {
           // GIT-102: the startup write-path verdict, including "timed out,
           // durability UNVERIFIED" — previously visible only on stderr, if at all.
           const writePath = getLastWritePathVerdict();
+          const embedding = getEmbeddingState();
+          const secretFiles = unusableSecretFiles();
+          const lines = [formatWritePathLine(writePath), formatEmbeddingLine(embedding)];
+          if (secretFiles.length > 0) {
+            lines.push(`Secret files: ${secretFiles.join(", ")} not usable (NOT OK). The server log says why; fix and restart`);
+          }
           result = {
             ...report,
             write_path: writePath,
-            text: `${formatWritePathLine(writePath)}\n\n${summary || "No tracked effects this session."}`,
+            embedding,
+            unusable_secret_files: secretFiles,
+            text: `${lines.join("\n")}\n\n${summary || "No tracked effects this session."}`,
           };
           break;
         }

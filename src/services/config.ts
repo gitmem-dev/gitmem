@@ -10,13 +10,14 @@
  * - GITMEM_STALE_CHECK: "false" turns those checks off (default: "true")
  * - GITMEM_RECALL_WINS: "false" leaves wins out of recall and automatic context (default: "true")
  * - GITMEM_RECALL_STARTERS: "false" leaves the starter scars out of the same (default: "true")
- * - SUPABASE_URL: Supabase project URL
+ * - SUPABASE_URL: Supabase project URL, or SUPABASE_URL_FILE: a file that holds it
  *
  *
  */
 
 import { getTier, hasSupabase, getTablePrefix } from "./tier.js";
 import type { GitMemTier } from "./tier.js";
+import { findSecretInEnv } from "./license.js";
 
 export type SearchMode = "local" | "remote" | "auto";
 
@@ -86,7 +87,8 @@ function resolveSearchMode(mode: SearchMode, supabaseUrl: string): "local" | "re
   }
 
   // Unknown URL pattern, default to local for safety
-  console.warn(`[config] Unknown Supabase URL pattern: ${supabaseUrl}, defaulting to local search`);
+  // Never the value: it can come from a secret file.
+  console.warn("[config] No *.supabase.co or private-network SUPABASE_URL in the environment, defaulting to local search");
   return "local";
 }
 
@@ -132,7 +134,9 @@ export function recallExcludesStarters(includeStarters?: boolean): boolean {
 export function loadConfig(): GitMemConfig {
   const tier = getTier();
   const tablePrefix = getTablePrefix();
-  const supabaseUrl = process.env.SUPABASE_URL || "";
+  // Environment only: a URL that `activate` saved has never set the search mode, and
+  // using it here would move private-network stores from local to remote search.
+  const supabaseUrl = findSecretInEnv("SUPABASE_URL").value;
   const searchModeEnv = (process.env.GITMEM_SEARCH_MODE || "auto").toLowerCase() as SearchMode;
   const cacheTtlMinutes = readCacheTtlMinutes();
   const staleCheckEnabled = (process.env.GITMEM_STALE_CHECK || "").trim().toLowerCase() !== "false";

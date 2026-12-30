@@ -8,14 +8,14 @@
  *
  * Detection chain:
  *   1. GITMEM_TIER env var (explicit override — testing/dev)
- *   2. api_key in config.json or GITMEM_API_KEY env var:
+ *   2. License key (GITMEM_API_KEY, its _FILE or config.json; see readSecret):
  *      a. Check license-cache.json → if valid + not expired (72h) → return cached tier
  *      b. No cache → optimistic "pro" (validated async in runServer)
- *   3. No key + no SUPABASE_URL + no config.supabase_url → free
- *   4. No key + SUPABASE_URL set (env var) → pro (backward compat for us)
+ *   3. No key + no Supabase URL (same three places) → free
+ *   4. No key + Supabase URL → pro (backward compat for us)
  */
 
-import { getLicenseKey, getCachedLicenseTier, getProConfig } from "./license.js";
+import { getLicenseKey, getCachedLicenseTier, readSecret } from "./license.js";
 
 export type GitMemTier = "free" | "pro" | "dev";
 
@@ -44,9 +44,8 @@ function detectTier(): GitMemTier {
     return "pro";
   }
 
-  // 3. No key — check for Supabase URL (env var or config.json)
-  const supabaseUrl = process.env.SUPABASE_URL || getProConfig().supabaseUrl;
-  if (!supabaseUrl) return "free";
+  // 3. No key — check for Supabase URL (env var, its _FILE or config.json)
+  if (!readSecret("SUPABASE_URL")) return "free";
 
   // 4. Supabase URL set but no license key → backward compat (internal dev)
   if (process.env.GITMEM_DEV === "true" || process.env.GITMEM_DEV === "1") {

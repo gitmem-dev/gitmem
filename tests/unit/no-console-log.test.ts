@@ -37,6 +37,8 @@ const CLI_COMMAND_ALLOWLIST = new Set([
   // GIT-91: invoked only via bin/gitmem.js `migrate-root`, never imported by the
   // server, so its output cannot reach the MCP stdio stream.
   "src/commands/migrate-root.ts",
+  // GIT-140: likewise, `migrate-project`.
+  "src/commands/migrate-project.ts",
 ]);
 
 describe("no console.log in src/", () => {

@@ -611,6 +611,9 @@ async function sessionStartFree(
         open_threads: [],
         closing_reflection: null,
         close_compliance: null,
+        // GIT-140: lets `migrate-project --match` pick sessions by folder. Not
+        // sent to Pro, whose sessions table has no such column.
+        cwd: process.cwd(),
       });
     } catch (error) {
       console.error("[session_start] Failed to create session record:", error);

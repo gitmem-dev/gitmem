@@ -452,7 +452,9 @@ export interface PatchResult<T = unknown> {
 export async function directPatch<T = unknown>(
   table: string,
   filters: Record<string, string>,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  /** Columns to answer with. Without it whole rows come back, embeddings included. */
+  select?: string
 ): Promise<PatchResult<T>> {
   if (!isConfigured()) {
     throw new Error("Supabase not configured");
@@ -465,6 +467,7 @@ export async function directPatch<T = unknown>(
     const filterValue = value.includes(".") ? value : `eq.${value}`;
     url.searchParams.set(key, filterValue);
   }
+  if (select) url.searchParams.set("select", select);
 
   const response = await fetch(url.toString(), {
     method: "PATCH",

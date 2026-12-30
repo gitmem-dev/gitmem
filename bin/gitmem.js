@@ -58,6 +58,7 @@ Other commands:
   npx gitmem-mcp migrate-root      Copy a project-scoped .gitmem into ~/.gitmem
   npx gitmem-mcp migrate-root --dry-run   Show what would be copied
   npx gitmem-mcp migrate-root --dismiss   Leave it out and stop the notice about it
+  npx gitmem-mcp migrate-project --from <a> --to <b>   Move records to another project (--help for options)
   npx gitmem-mcp check --full      Full diagnostic with benchmarks
   npx gitmem-mcp install-hooks     Install hooks (standalone)
   npx gitmem-mcp uninstall-hooks   Remove hooks (standalone)
@@ -69,7 +70,7 @@ Other commands:
 
 Options:
   --client <claude|cursor>   Target IDE (auto-detected if not specified)
-  --project <name>           Set project namespace
+  --project <name>           Name this repo's project (otherwise its folder name, on a new install)
   --yes / -y                 Accept all defaults (non-interactive)
   --dry-run                  Show what would change without writing files
 
@@ -900,6 +901,9 @@ switch (command) {
     break;
   case "migrate-root":
     import("../dist/commands/migrate-root.js").then((m) => m.main(process.argv.slice(3)));
+    break;
+  case "migrate-project":
+    import("../dist/commands/migrate-project.js").then((m) => m.main(process.argv.slice(3)));
     break;
   case "install-hooks":
     cmdInstallHooks();

@@ -166,7 +166,7 @@ export const TOOLS = [
               },
               evidence: {
                 type: "string",
-                description: "Past-tense evidence (APPLYING), scenario comparison (N_A), or risk acknowledgment (REFUTED). Minimum 50 characters.",
+                description: "Past-tense evidence (APPLYING) or risk acknowledgment (REFUTED), at least 50 characters; or a short reason it does not apply (N_A), at least 20.",
               },
               relevance: {
                 type: "string",
@@ -938,7 +938,7 @@ export const TOOLS = [
             properties: {
               scar_id: { type: "string", description: "UUID of the surfaced scar" },
               decision: { type: "string", enum: ["APPLYING", "N_A", "REFUTED"], description: "Confirmation decision" },
-              evidence: { type: "string", description: "Evidence (min 50 chars)" },
+              evidence: { type: "string", description: "Evidence (min 50 chars, 20 for N_A)" },
             },
             required: ["scar_id", "decision", "evidence"],
           },
@@ -1655,7 +1655,7 @@ export const TOOLS = [
             properties: {
               scar_id: { type: "string", description: "UUID of the surfaced scar" },
               decision: { type: "string", enum: ["APPLYING", "N_A", "REFUTED"] },
-              evidence: { type: "string", description: "Evidence (min 50 chars)" },
+              evidence: { type: "string", description: "Evidence (min 50 chars, 20 for N_A)" },
             },
             required: ["scar_id", "decision", "evidence"],
           },

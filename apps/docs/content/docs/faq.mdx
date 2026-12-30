@@ -142,7 +142,7 @@ Most SCARs are born during the closing ceremony. When you say "closing" or "done
 
 GitMem includes a server-side enforcement layer that catches protocol violations with advisory warnings.
 
-**If your agent tries to create a SCAR, log a decision, or close a session without calling `recall` first:**
+**If your agent closes a session without having called `recall`:**
 
 ```
 --- gitmem enforcement ---
@@ -163,7 +163,7 @@ Call confirm_scars() with APPLYING/N_A/REFUTED for each before proceeding.
 
 These warnings are **advisory, not blocking**. The tool still executes — GitMem never prevents your agent from working. But the warnings are visible in the response, which nudges the agent back on track.
 
-For Claude Code users, the optional lifecycle hooks provide additional nudges: a `PreToolUse` hook reminds the agent to recall if it hasn't yet, and a `Stop` hook triggers the closing ceremony before the session ends.
+For Claude Code users, the optional lifecycle hooks provide additional nudges: a `PreToolUse` hook reminds the agent to recall if it hasn't yet, and a `Stop` hook reminds you, once per chat, to say "closing" when you are finished.
 
 > *Deep dive: [Closing Ceremony](/docs/guides/closing-ceremony)*
 

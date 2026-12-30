@@ -94,21 +94,11 @@ describe("enforcement", () => {
       });
     });
 
-    it("warns when create_learning called without recall", () => {
-      const result = checkEnforcement("create_learning");
-      expect(result.warning).toContain("No recall()");
-      expect(result.warning).toContain("institutional memory");
-    });
-
-    it("warns for gitmem-cl alias without recall", () => {
-      const result = checkEnforcement("gitmem-cl");
-      expect(result.warning).toContain("No recall()");
-    });
-
-    it("warns when create_decision called without recall", () => {
-      const result = checkEnforcement("create_decision");
-      expect(result.warning).toContain("No recall()");
-    });
+    // GIT-68: writing something down is not a risky action.
+    it.each(["create_learning", "gitmem-cl", "gm-scar", "create_decision", "gitmem-cd"])(
+      "does not warn for %s", (tool) => {
+        expect(checkEnforcement(tool).warning).toBeNull();
+      });
 
     it("does not warn for create_thread (not consequential)", () => {
       const result = checkEnforcement("create_thread");
@@ -118,6 +108,7 @@ describe("enforcement", () => {
     it("warns when session_close called without recall", () => {
       const result = checkEnforcement("session_close");
       expect(result.warning).toContain("No recall()");
+      expect(result.warning).toContain("institutional memory");
     });
 
     it("does not warn for recall itself", () => {
@@ -217,7 +208,7 @@ describe("enforcement", () => {
       ]);
 
       // Has a session_start scar but no recall scars — should warn about no recall
-      const result = checkEnforcement("create_learning");
+      const result = checkEnforcement("session_close");
       expect(result.warning).toContain("No recall()");
       // Should NOT say "await confirmation"
       expect(result.warning).not.toContain("await confirmation");

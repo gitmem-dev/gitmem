@@ -321,7 +321,7 @@ On rejection:
 {red}gitmem{/} ── confirm · {red}REJECTED{/}
 
   {bold}Validation errors:{/}
-    {red}-{/} Evidence too short for scar 3a4b5c6d (minimum 50 chars)
+    {red}-{/} Evidence too short for scar 3a4b5c6d (12 chars, minimum 50)
 
   {bold}Unaddressed scars:{/}
     {red}-{/} Done != Deployed != Verified Working

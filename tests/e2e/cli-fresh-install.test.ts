@@ -585,7 +585,7 @@ describe("Fresh Install: Hook Script Output", () => {
     }
   });
 
-  it("session-close-check.sh ceremony wording is correct", async () => {
+  it("session-close-check.sh reminds the human and gives the agent no order (GIT-68)", async () => {
     // Setup: create meaningful session (>5 tool calls) with active registry
     const sessionDir = join(TEST_DIR, "close-test");
     mkdirSync(join(sessionDir, ".gitmem"), { recursive: true });
@@ -622,8 +622,8 @@ describe("Fresh Install: Hook Script Output", () => {
         }
       );
 
-      // Output should contain ceremony instructions with correct wording
-      expect(stdout).toContain("YOU (the agent) ANSWER");
+      expect(Object.keys(JSON.parse(stdout))).toEqual(["systemMessage"]);
+      expect(JSON.parse(stdout).systemMessage).toContain('"closing"');
       expect(stdout).not.toContain("orchestra_dev");
       expect(stdout).not.toContain("weekend_warrior");
     } finally {

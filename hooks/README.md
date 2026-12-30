@@ -62,11 +62,12 @@ Logs events to `~/.gitmem/hook-state/<session id>/audit.jsonl`:
 
 ### Close Check Hook (Stop)
 
-When Claude tries to stop:
-- **Trivial sessions** (< 5 tool calls, < 5 minutes) → skip enforcement
-- **Meaningful sessions** with active session → block with reminder
-- **Properly closed sessions** → allow
-- **Infinite loop guard**: if hook already blocked once, always allows on retry
+After each of Claude's turns:
+- **Trivial so far** (5 tool calls or fewer, and 5 minutes or less) → silent
+- **gitmem session still open** → one line to you, once per chat: say "closing" when you are finished
+- **Closed** → silent
+
+It never blocks and tells Claude nothing. Only you know which turn was the last.
 
 ## Session State
 
@@ -77,7 +78,7 @@ Tracked in `~/.gitmem/hook-state/<session id>/`. The id is the `session_id` in t
 | `start_time` | Unix epoch of session start |
 | `tool_call_count` | Counter incremented by recall-check |
 | `last_nag_time` | Cooldown tracking for recall reminders |
-| `stop_hook_active` | Guard flag to prevent infinite blocking |
+| `close_reminded` | Set once the close reminder was shown in this chat |
 | `audit.jsonl` | Append-only audit trail |
 
 Removed by the SessionEnd hook, or by the next session start once unused for a day (a crash, or a client with no end event).
@@ -100,7 +101,7 @@ hooks/
 ├── scripts/
 │   ├── session-start.sh         # SessionStart → auto-call session_start
 │   ├── recall-check.sh          # PreToolUse → recall reminder + confirmation gate
-│   ├── session-close-check.sh   # Stop → enforce session_close
+│   ├── session-close-check.sh   # Stop → remind the human to close
 │   ├── post-tool-use.sh         # PostToolUse → audit trail
 │   ├── session-end.sh           # SessionEnd → remove this session's state
 │   ├── resolve-root.sh          # Shared: which store the hooks use

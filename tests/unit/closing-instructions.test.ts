@@ -4,8 +4,8 @@
  *
  * Every init template sent the payload to `.gitmem/closing-payload.json` for
  * three months after the server stopped reading it there, so every standard
- * close by the instructions took two calls. The Stop hook asked 7 questions
- * and named one field the server does not know; the templates asked 9.
+ * close by the instructions took two calls. The Stop hook gave its own copy of
+ * the questions until GIT-68; it now only reminds the human.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "fs";
@@ -19,7 +19,6 @@ import type { SessionCloseParams } from "../../src/types/index.js";
 const ROOT = join(__dirname, "../..");
 const read = (f: string) => readFileSync(join(ROOT, f), "utf-8");
 const TEMPLATES = ["CLAUDE.md.template", "cursorrules.template", "windsurfrules.template", "copilot-instructions.template"];
-const HOOK = "hooks/scripts/session-close-check.sh";
 const KEYS = CLOSING_QUESTIONS.map((q) => q.key);
 const SID = "393adb34-a80c-4c3a-b71a-bc0053b7a7ea";
 
@@ -44,7 +43,7 @@ function mdxFiles(dir: string): string[] {
 describe("closing instructions match session_close (GIT-137)", () => {
   // The server reads <store>/sessions/<session_id>/closing-payload.json. That
   // path needs a session id, so fixed text cannot name it: it names none.
-  it.each([...TEMPLATES, HOOK])("%s names no payload file", (file) => {
+  it.each(TEMPLATES)("%s names no payload file", (file) => {
     expect(payloadPaths(read(file))).toEqual([]);
   });
 
@@ -57,9 +56,9 @@ describe("closing instructions match session_close (GIT-137)", () => {
     }
   });
 
-  it.each([...TEMPLATES, HOOK])("%s asks the questions session_close knows, by their field names", (file) => {
+  it.each(TEMPLATES)("%s asks the questions session_close knows, by their field names", (file) => {
     const text = read(file);
-    expect(text).toContain(`answer these ${KEYS.length} `.replace("answer", text.includes("ANSWER these") ? "ANSWER" : "answer"));
+    expect(text).toContain(`answer these ${KEYS.length} `);
     const asked = [...text.matchAll(/- Q(\d) `?(\w+)`?: /g)].map((m) => [Number(m[1]), m[2]]);
     expect(asked).toEqual(CLOSING_QUESTIONS.map((q) => [q.number, q.key]));
   });

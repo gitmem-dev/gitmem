@@ -25,7 +25,7 @@ Check the current state of the GitMem hooks plugin and active session.
    - Session start time
    - Tool call count
    - Last nag time
-   - Whether stop_hook_active guard is set
+   - Whether the close reminder was shown (close_reminded)
 
 4. **Check audit trail:**
    Read `audit.jsonl` in that directory if it exists. Report:

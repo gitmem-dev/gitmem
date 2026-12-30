@@ -151,6 +151,15 @@ export interface LastSession {
   open_threads: (string | ThreadObject)[];
 }
 
+export interface LearningSearchOptions {
+  /** Learning types to leave out, e.g. ["win"]. */
+  excludeTypes?: string[];
+  /** Leave out the starter scars `init --starters` adds. */
+  excludeStarters?: boolean;
+  /** Free tier: only records about the same thing as the query (see sharesTopic). Vector search has absolute scores and a threshold instead. */
+  onTopic?: boolean;
+}
+
 export interface RelevantScar {
   id: string;
   title: string;

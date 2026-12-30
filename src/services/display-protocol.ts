@@ -17,8 +17,18 @@
 // NO_COLOR / GITMEM_NO_COLOR / non-TTY disables all ANSI output.
 // ---------------------------------------------------------------------------
 
+/**
+ * GITMEM_QUIET: results without decoration (color, brand mark, rules) and
+ * without the instruction to repeat them word for word. The content is the same.
+ */
+export function isQuiet(): boolean {
+  const value = (process.env.GITMEM_QUIET ?? "").trim().toLowerCase();
+  return value !== "" && value !== "0" && value !== "false";
+}
+
 function useColor(): boolean {
   if (typeof process !== "undefined") {
+    if (isQuiet()) return false;
     if (process.env.NO_COLOR !== undefined) return false;
     if (process.env.GITMEM_NO_COLOR !== undefined) return false;
   }
@@ -78,7 +88,23 @@ export const CITATION_LINE =
  * a fallback for environments without the hook (e.g. Brain Cloud, DAC).
  */
 export function wrapDisplay(content: string): string {
-  return content + DISPLAY_SUFFIX;
+  return isQuiet() ? content : content + DISPLAY_SUFFIX;
+}
+
+/** The longer form session_start and help end with, as lines to append. */
+export function displayFooter(): string[] {
+  if (isQuiet()) return [];
+  return [
+    "",
+    "───────────────────────────────────────────────────",
+    "DISPLAY PROTOCOL: Output the content above verbatim as your response text.",
+    "Tool results are collapsed in the CLI — the user cannot see them unless you echo them.",
+  ];
+}
+
+/** Tool descriptions repeat the instruction after "DISPLAY:"; quiet mode drops it there too. */
+export function quietDescription(description: string): string {
+  return isQuiet() ? description.replace(/\s*DISPLAY: .*$/s, "") : description;
 }
 
 // ---------------------------------------------------------------------------
@@ -87,6 +113,11 @@ export function wrapDisplay(content: string): string {
 
 /** Ripple mark: dim outer ring, red inner ring, bold center dot. */
 export const RIPPLE = `${dim}(${reset}${red}(${reset}${bold}●${reset}${red})${reset}${dim})${reset}`;
+
+/** The mark and the name; in quiet mode the name alone. */
+export function brand(): string {
+  return isQuiet() ? "gitmem" : `${RIPPLE} ${red}gitmem${reset}`;
+}
 
 // ---------------------------------------------------------------------------
 // Product line — first line of every tool output
@@ -97,7 +128,7 @@ export const RIPPLE = `${dim}(${reset}${red}(${reset}${bold}●${reset}${red})${
  * The ripple mark + red "gitmem" form the brand identity.
  */
 export function productLine(tool: string, detail?: string): string {
-  let line = `${RIPPLE} ${red}gitmem${reset} ── ${tool}`;
+  let line = `${brand()} ── ${tool}`;
   if (detail) line += ` · ${detail}`;
   return line;
 }

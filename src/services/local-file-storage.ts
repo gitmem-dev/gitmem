@@ -9,9 +9,9 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { bm25Search, type BM25Document } from "./bm25.js";
-import { getGitmemDir } from "./gitmem-dir.js";
-import type { RelevantScar } from "../types/index.js";
+import { bm25Search, sharesTopic, type BM25Document } from "./bm25.js";
+import { getGitmemDir, isStarterLearning } from "./gitmem-dir.js";
+import type { LearningSearchOptions, RelevantScar } from "../types/index.js";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const WARN_FILE_SIZE = 1 * 1024 * 1024; // 1MB
@@ -159,9 +159,12 @@ export class LocalFileStorage {
    * Field boosts: title (3x), keywords (2x), description (1x)
    * Uses stemming, IDF weighting, and document length normalization.
    */
-  async keywordSearch(query: string, k = 5, excludeTypes: string[] = []): Promise<RelevantScar[]> {
+  async keywordSearch(query: string, k = 5, options: LearningSearchOptions = {}): Promise<RelevantScar[]> {
+    const { excludeTypes = [], excludeStarters = false, onTopic = false } = options;
     const learnings = this.readCollection<Record<string, unknown>>("learnings")
-      .filter((l) => l.is_active !== false && !excludeTypes.includes(String(l.learning_type || "scar")));
+      .filter((l) => l.is_active !== false && !excludeTypes.includes(String(l.learning_type || "scar")))
+      .filter((l) => !(excludeStarters && isStarterLearning(l)))
+      .filter((l) => !onTopic || sharesTopic(query, l));
     if (learnings.length === 0) return [];
 
     // Build BM25 documents with field boosting
@@ -198,6 +201,11 @@ export class LocalFileStorage {
     }
     // Re-sort after starter penalty (earned scars float up)
     return mapped.sort((a, b) => b.similarity - a.similarity);
+  }
+
+  /** Whether anything here was learned in use, starter scars aside. */
+  hasOwnLearnings(): boolean {
+    return this.readCollection<Record<string, unknown>>("learnings").some((l) => !isStarterLearning(l));
   }
 
   /**

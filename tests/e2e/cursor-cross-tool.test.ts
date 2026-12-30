@@ -99,7 +99,7 @@ describe("Cursor: Init Clean Room", () => {
 
   it("init --client cursor creates correct files", async () => {
     const { stdout, exitCode } = await runGitmem(
-      ["init", "--client", "cursor", "--yes"],
+      ["init", "--client", "cursor", "--yes", "--starters"],
       { cwd: TEST_DIR }
     );
 
@@ -344,10 +344,10 @@ describe("Cross-Contamination Prevention", () => {
 
     try {
       // Init Claude in DIR_A
-      await runGitmem(["init", "--client", "claude", "--yes"], { cwd: DIR_A });
+      await runGitmem(["init", "--client", "claude", "--yes", "--starters"], { cwd: DIR_A });
 
       // Init Cursor in DIR_B
-      await runGitmem(["init", "--client", "cursor", "--yes"], { cwd: DIR_B });
+      await runGitmem(["init", "--client", "cursor", "--yes", "--starters"], { cwd: DIR_B });
 
       const scarsA = readJson(join(storeOf(DIR_A), "learnings.json"));
       const scarsB = readJson(join(storeOf(DIR_B), "learnings.json"));

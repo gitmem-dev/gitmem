@@ -71,7 +71,7 @@ import {
 } from "./services/startup.js";
 import { checkWritePathWithTimeout, getLastWritePathVerdict, formatWritePathLine } from "./services/write-health.js";
 import { getEffectTracker } from "./services/effect-tracker.js";
-import { RIPPLE, ANSI } from "./services/display-protocol.js";
+import { brand, displayFooter, quietDescription } from "./services/display-protocol.js";
 import { getProject } from "./services/session-state.js";
 import { checkEnforcement } from "./services/enforcement.js";
 import {
@@ -129,7 +129,7 @@ export function createServer(): Server {
   const registeredToolNames = new Set(registeredTools.map(t => t.name));
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: registeredTools,
+    tools: registeredTools.map((t) => ({ ...t, description: quietDescription(t.description) })),
   }));
 
   // Register call tool handler
@@ -361,16 +361,13 @@ export function createServer(): Server {
           const cmdLines = visibleCommands.map(c => `  ${c.alias.padEnd(22)} ${c.description}`).join("\n");
 
           const display = [
-            `${RIPPLE} ${ANSI.red}gitmem${ANSI.reset} v${pkg.version} · ${tier} · ${registeredTools.length} tools · ${hasSupabase() ? "supabase" : "local (.gitmem/)"}`,
+            `${brand()} v${pkg.version} · ${tier} · ${registeredTools.length} tools · ${hasSupabase() ? "supabase" : "local (.gitmem/)"}`,
             "      Memory that compounds.",
             "",
             cmdLines,
             "",
             "**For detailed documentation and help, visit https://gitmem.ai/docs**",
-            "",
-            "───────────────────────────────────────────────────",
-            "DISPLAY PROTOCOL: Output the content above verbatim as your response text.",
-            "Tool results are collapsed in the CLI — the user cannot see them unless you echo them.",
+            ...displayFooter(),
           ].join("\n");
 
           result = {

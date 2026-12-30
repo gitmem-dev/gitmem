@@ -16,6 +16,7 @@ import { localScarSearch, isLocalSearchReady } from "../services/local-vector-se
 import { hasSupabase, getTableName } from "../services/tier.js";
 import { getProject } from "../services/session-state.js";
 import { getStorage } from "../services/storage.js";
+import { isStarterLearning } from "../services/gitmem-dir.js";
 import { searchDecisions, searchRetiredLearnings } from "../services/decision-store.js";
 import { describeRetirement } from "../services/record-lifecycle.js";
 import {
@@ -39,6 +40,8 @@ export interface SearchParams {
   project?: Project;
   severity?: ScarSeverity;
   learning_type?: LearningType;
+  /** false leaves out the starter scars init --starters adds (OD-684). */
+  include_starters?: boolean;
 }
 
 export interface SearchResultEntry {
@@ -198,15 +201,16 @@ export async function search(params: SearchParams): Promise<SearchResult> {
   const matchCount = params.match_count || 5;
   const severityFilter = params.severity;
   const typeFilter = params.learning_type;
+  const excludeStarters = params.include_starters === false;
 
   // Fetch extra results when post-filtering, to ensure enough after trim
-  const fetchCount = (severityFilter || typeFilter) ? matchCount * 3 : matchCount;
+  const fetchCount = (severityFilter || typeFilter || excludeStarters) ? matchCount * 3 : matchCount;
 
   // FREE TIER: local keyword search
   if (!hasSupabase()) {
     try {
       const storage = getStorage();
-      const rawResults = await storage.search(query, fetchCount);
+      const rawResults = await storage.search(query, fetchCount, { excludeStarters });
 
       let filtered: SearchResultEntry[] = rawResults.map(r => ({
         id: r.id,
@@ -289,7 +293,7 @@ export async function search(params: SearchParams): Promise<SearchResult> {
       cache_hit = true;
       network_call = false;
 
-      const localResults = await localScarSearch(query, fetchCount, project);
+      const localResults = await localScarSearch(query, fetchCount, project, { excludeStarters });
       rawResults = localResults.map(r => ({
         id: r.id,
         title: r.title,
@@ -304,7 +308,7 @@ export async function search(params: SearchParams): Promise<SearchResult> {
       const supabaseResult = await supabase.cachedScarSearch<RawScarResult>(
         query, fetchCount, project
       );
-      rawResults = supabaseResult.results;
+      rawResults = supabaseResult.results.filter(r => !(excludeStarters && isStarterLearning(r)));
       cache_hit = supabaseResult.cache_hit;
       cache_age_ms = supabaseResult.cache_age_ms;
     }

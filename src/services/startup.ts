@@ -19,7 +19,7 @@ import { isConfigured, loadScarsWithEmbeddings, loadLearningsManifest, loadLearn
 import { computeStoreKey, readVectorCache, readVectorCacheBase, planDelta, assembleDelta, writeVectorCache, tryAcquireDownloadLock, waitForLeaderCache } from "./vector-disk-cache.js";
 import type { StoreFingerprint } from "./vector-disk-cache.js";
 import { getTableName } from "./tier.js";
-import { getGitmemDir } from "./gitmem-dir.js";
+import { getGitmemDir, isStarterLearning } from "./gitmem-dir.js";
 import { tightenPrivateFileSync, wasReadableByOthers } from "./private-file.js";
 import {
   initializeLocalSearch,
@@ -30,7 +30,7 @@ import {
   setCacheTtl,
   clearLocalSearch,
 } from "./local-vector-search.js";
-import { getConfig, recallExcludedTypes, shouldUseLocalSearch } from "./config.js";
+import { getConfig, recallExcludedTypes, recallExcludesStarters, shouldUseLocalSearch } from "./config.js";
 import { diffThreads, describeThreadDrift } from "./thread-drift.js";
 import type { ThreadDriftStatus } from "./thread-drift.js";
 import { loadThreadsFile } from "./thread-manager.js";
@@ -67,9 +67,12 @@ export function persistScarsForHooks(scars: ScarWithEmbedding[]): void {
     }
 
     // Strip embeddings (large) — hooks only need searchable fields
-    // The hook does not see the server's settings, so GITMEM_RECALL_WINS is applied here.
+    // The hook does not see the server's settings, so GITMEM_RECALL_WINS and GITMEM_RECALL_STARTERS are applied here.
     const excludeTypes = recallExcludedTypes();
-    const stripped = scars.filter((s) => !excludeTypes.includes(String(s.learning_type || "scar"))).map((s) => ({
+    const excludeStarters = recallExcludesStarters();
+    const kept = scars.filter((s) =>
+      !excludeTypes.includes(String(s.learning_type || "scar")) && !(excludeStarters && isStarterLearning(s)));
+    const stripped = kept.map((s) => ({
       id: s.id,
       title: s.title,
       description: s.description,

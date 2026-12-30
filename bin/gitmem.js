@@ -43,6 +43,7 @@ Usage:
   npx gitmem-mcp init --yes        Non-interactive setup (accept all defaults)
   npx gitmem-mcp init --dry-run    Show what would be configured
   npx gitmem-mcp init --client cursor   Set up for Cursor IDE
+  npx gitmem-mcp init --starters   Also add general starter lessons (off by default)
   npx gitmem-mcp uninstall         Clean removal of gitmem from project
   npx gitmem-mcp uninstall --all   Also delete the memory store (~/.gitmem, shared by all projects)
 

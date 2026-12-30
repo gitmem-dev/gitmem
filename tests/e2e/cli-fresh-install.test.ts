@@ -101,8 +101,8 @@ describe("Fresh Install: Free Tier CLI", () => {
     if (existsSync(TEST_DIR)) rmSync(TEST_DIR, { recursive: true });
   });
 
-  it("gitmem init creates the store in ~/.gitmem with starter scars", async () => {
-    const { stdout, exitCode } = await runGitmem(["init", "--yes"], { cwd: TEST_DIR });
+  it("gitmem init --starters creates the store in ~/.gitmem with starter scars", async () => {
+    const { stdout, exitCode } = await runGitmem(["init", "--yes", "--starters"], { cwd: TEST_DIR });
 
     expect(exitCode).toBe(0);
     expect(stdout).toContain("Created ~/.gitmem");
@@ -124,7 +124,7 @@ describe("Fresh Install: Free Tier CLI", () => {
     expect(existsSync(join(gitmemDir, "scar-usage.json"))).toBe(true);
 
     // stdout shows scar count
-    const countMatch = stdout.match(/(\d+) lessons from common mistakes/);
+    const countMatch = stdout.match(/(\d+) general lessons from common mistakes/);
     expect(countMatch).not.toBeNull();
     expect(parseInt(countMatch![1])).toBeGreaterThan(0);
   });

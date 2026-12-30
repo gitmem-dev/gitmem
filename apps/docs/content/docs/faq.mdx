@@ -101,15 +101,7 @@ The combination means memory stays relevant without active curation. High-value 
 
 ### How do I add my first SCAR, and what does the process look like?
 
-**Option A: Let `init` seed starter SCARs (fastest)**
-
-```bash
-npx gitmem-mcp init
-```
-
-This creates 3 starter SCARs based on common AI agent failure patterns. You'll see them surface on your very first `recall`.
-
-**Option B: Create one manually during a session**
+**Option A: Save one during a session**
 
 After something goes wrong (or right), tell your agent to capture it:
 
@@ -135,6 +127,14 @@ create_learning(
 Most SCARs are born during the closing ceremony. When you say "closing" or "done for now", GitMem prompts reflection questions: *What broke? What took longer than it should? What would you do differently?* The answers become SCARs and wins.
 
 > *Deep dive: [Your First Session](/docs/getting-started/first-session) · [Closing Ceremony](/docs/guides/closing-ceremony)*
+
+**Option B: Start with general ones**
+
+```bash
+npx gitmem-mcp init --starters
+```
+
+This adds 12 general SCARs about common AI agent mistakes. They are tagged `[starter]` and rank below your own.
 
 ---
 

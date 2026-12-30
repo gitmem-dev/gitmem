@@ -14,6 +14,7 @@ export const SearchParamsSchema = z.object({
   project: ProjectSchema.optional(),
   severity: ScarSeveritySchema.optional(),
   learning_type: LearningTypeSchema.optional(),
+  include_starters: z.boolean().optional(),
 });
 
 export type SearchParams = z.infer<typeof SearchParamsSchema>;

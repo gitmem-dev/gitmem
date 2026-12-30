@@ -7,7 +7,7 @@
  */
 
 import { hasSupabase, getTableName } from "./tier.js";
-import type { RelevantScar } from "../types/index.js";
+import type { LearningSearchOptions, RelevantScar } from "../types/index.js";
 
 /**
  * Storage backend interface
@@ -39,7 +39,7 @@ export interface StorageBackend {
   /**
    * Search for relevant scars
    */
-  search(query: string, k?: number, excludeTypes?: string[]): Promise<RelevantScar[]>;
+  search(query: string, k?: number, options?: LearningSearchOptions): Promise<RelevantScar[]>;
 }
 
 /**
@@ -126,10 +126,10 @@ class LocalStorage implements StorageBackend {
     return storage.upsert(collection, data as Record<string, unknown> & { id: string });
   }
 
-  async search(query: string, k = 5, excludeTypes: string[] = []): Promise<RelevantScar[]> {
+  async search(query: string, k = 5, options: LearningSearchOptions = {}): Promise<RelevantScar[]> {
     const { getLocalFileStorage } = await import("./local-file-storage.js");
     const storage = getLocalFileStorage();
-    return storage.keywordSearch(query, k, excludeTypes);
+    return storage.keywordSearch(query, k, options);
   }
 }
 

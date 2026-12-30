@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **New installs start with an empty memory.** `init` used to add 12 general lessons, and early recalls showed little
+  else. Add them with `npx gitmem-mcp init --starters`, at any time. If you already have them, nothing changes. (OD-684)
+- **On the free tier, `recall` returns nothing when nothing fits.** It always returned its best guess, even when the plan
+  and the lesson shared only words like "whether" or "the". Now they must share a distinctive word. `prepare_context` and
+  the prompt hook follow the same rule; `search` does not. (OD-684)
+- **`confirm_scars` says when it did not record what you sent**, and why, instead of "No recall-surfaced scars to
+  confirm". (OD-684)
+
+### Added
+
+- **Leave the starter scars out** with `GITMEM_RECALL_STARTERS=false`, or `include_starters: false` on one `recall` or
+  `search`. (OD-684)
+- **Quiet mode.** `GITMEM_QUIET=1` drops the color, the logo and the instruction to repeat every result word for word.
+  The content is the same. (OD-684)
+
 ## [1.13.1] - 2026-12-29
 
 Update the package, run `npx gitmem-mcp init` again in each repo, and restart your editor. Nothing to change on the

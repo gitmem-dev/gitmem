@@ -248,7 +248,15 @@ export async function confirmScars(params: ConfirmScarsParams): Promise<ConfirmS
       };
     }
 
-    const noScarsLines = [`${STATUS.ok} No recall-surfaced scars to confirm. Proceed freely.`];
+    // Say what became of confirmations that were sent: "nothing to confirm" read
+    // as if they had been lost, or accepted.
+    const sent = Array.isArray(params.confirmations) ? params.confirmations.length : 0;
+    const noScarsLines = [
+      sent === 0
+        ? `${STATUS.ok} No recall-surfaced scars to confirm. Proceed freely.`
+        : `${STATUS.ok} Nothing is blocked. The ${sent} confirmation${sent === 1 ? " was" : "s were"} not recorded: ` +
+          "recall() has not returned any scars in this session, and only scars from recall() need confirming.",
+    ];
     if (otherSessionsScars.length > 0) {
       // GIT-143: say so when the only scars here belong to other sessions. If
       // this session called recall() without its id, its scars were recorded

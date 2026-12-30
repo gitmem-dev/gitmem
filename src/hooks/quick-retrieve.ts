@@ -21,8 +21,8 @@ import * as path from "path";
 import { getStorage } from "../services/storage.js";
 import { hasSupabase } from "../services/tier.js";
 import { isLocalSearchReady, localScarSearch } from "../services/local-vector-search.js";
-import { bm25Search, type BM25Document } from "../services/bm25.js";
-import { recallExcludedTypes } from "../services/config.js";
+import { bm25Search, sharesTopic, type BM25Document } from "../services/bm25.js";
+import { recallExcludedTypes, recallExcludesStarters } from "../services/config.js";
 import { getGitmemDir } from "../services/gitmem-dir.js";
 import { formatCompact, estimateTokens } from "./format-utils.js";
 import type { FormattableScar } from "./format-utils.js";
@@ -54,13 +54,13 @@ export async function quickRetrieve(
   const tokenBudget = options.tokenBudget ?? defaultBudget;
   const project = options.project ?? ("default" as Project);
 
-  const excludeTypes = recallExcludedTypes();
+  const searchOptions = { excludeTypes: recallExcludedTypes(), excludeStarters: recallExcludesStarters() };
   let scars: FormattableScar[] = [];
 
   try {
     // Path 1: In-memory vector search (MCP server process with warm cache)
     if (hasSupabase() && isLocalSearchReady(project)) {
-      const results = await localScarSearch(prompt, matchCount, project, excludeTypes);
+      const results = await localScarSearch(prompt, matchCount, project, searchOptions);
       scars = results.map(toFormattable);
     }
     // Path 2: Disk cache keyword search (hook child process)
@@ -71,7 +71,7 @@ export async function quickRetrieve(
       } else {
         // Path 3: LocalStorage fallback (free tier .gitmem/learnings.json)
         const storage = getStorage();
-        const results = await storage.search(prompt, matchCount, excludeTypes);
+        const results = await storage.search(prompt, matchCount, { ...searchOptions, onTopic: true });
         scars = results.map(toFormattable);
       }
     }
@@ -100,7 +100,7 @@ function searchDiskCache(query: string, k: number): FormattableScar[] {
 
   try {
     const raw = fs.readFileSync(cachePath, "utf-8");
-    const scars = JSON.parse(raw) as Array<Record<string, unknown>>;
+    const scars = (JSON.parse(raw) as Array<Record<string, unknown>>).filter((s) => sharesTopic(query, s));
 
     const docs: BM25Document[] = scars.map((s) => ({
       id: String(s.id),

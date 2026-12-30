@@ -6,7 +6,7 @@
  * Non-interactive by default on fresh install. Prompts only when
  * existing config needs a merge decision.
  *
- * Usage: npx gitmem-mcp init [--yes] [--interactive] [--dry-run] [--project <name>] [--client <claude|cursor|vscode|windsurf|generic>]
+ * Usage: npx gitmem-mcp init [--yes] [--interactive] [--dry-run] [--starters] [--project <name>] [--client <claude|cursor|vscode|windsurf|generic>]
  */
 
 import {
@@ -63,6 +63,7 @@ const args = process.argv.slice(2);
 const autoYes = args.includes("--yes") || args.includes("-y");
 const interactive = args.includes("--interactive") || args.includes("-i");
 const dryRun = args.includes("--dry-run");
+const startersFlag = args.includes("--starters");
 const projectIdx = args.indexOf("--project");
 const projectName = projectIdx !== -1 ? args[projectIdx + 1] : null;
 const clientIdx = args.indexOf("--client");
@@ -415,40 +416,41 @@ function writeRepoConfig() {
 async function stepMemoryStore() {
   const learningsPath = join(storeDir, "learnings.json");
   const exists = existsSync(learningsPath);
-  let existingCount = 0;
-  if (exists) {
-    try {
-      existingCount = JSON.parse(readFileSync(learningsPath, "utf-8")).length;
-    } catch {}
-  }
-
-  let starterScars;
+  let starterScars = [];
   try {
     starterScars = JSON.parse(readFileSync(starterScarsPath, "utf-8"));
   } catch {
-    log(WARN, "Could not read starter lessons. Skipping.");
-    return { done: false };
+    if (startersFlag) log(WARN, "Could not read the starter lessons. Continuing without them.");
   }
 
-  if (exists && existingCount >= starterScars.length) {
+  if (interactive && !exists && !(await confirm(`Create ${storeName}?`))) {
+    log(SKIP, "Memory store skipped");
+    return { done: false };
+  }
+  // Off unless asked for: they are general advice, and early recalls showed
+  // little else (OD-684).
+  const wantStarters = starterScars.length > 0 && (startersFlag
+    || (interactive && !autoYes && !exists && await confirm(`Also add ${starterScars.length} general starter lessons?`, false)));
+
+  // Never overwrite a store that cannot be read.
+  const existing = exists ? readJson(learningsPath) : [];
+  if (!Array.isArray(existing)) {
     writeRepoConfig();
-    log(CHECK, `Memory store already set up ${C.dim}(${existingCount} lessons in ${storeName})${C.reset}`);
+    log(WARN, `Could not read ${storeName}/learnings.json. Left it as it is.`);
+    return { done: false };
+  }
+  const existingIds = new Set(existing.map((s) => s.id));
+  const toAdd = wantStarters ? starterScars.filter((s) => !existingIds.has(s.id)) : [];
+
+  if (exists && toAdd.length === 0) {
+    writeRepoConfig();
+    log(CHECK, `Memory store already set up ${C.dim}(${existing.length} lessons in ${storeName})${C.reset}`);
     return { done: false };
   }
 
-  // Needs merge — prompt if existing data OR interactive mode
-  if (exists || interactive) {
-    const prompt = exists
-      ? `Merge ${starterScars.length} lessons into ${storeName}? (${existingCount} existing)`
-      : `Create ${storeName} with ${starterScars.length} starter lessons?`;
-    if (!(await confirm(prompt))) {
-      log(SKIP, "Memory store skipped");
-      return { done: false };
-    }
-  }
-
+  const startersNote = `${toAdd.length} starter lessons`;
   if (dryRun) {
-    log(CHECK, `Would create ${storeName} with ${starterScars.length} starter lessons`, "[dry-run]");
+    log(CHECK, exists ? `Would add ${startersNote} to ${storeName}` : `Would create ${storeName}${toAdd.length ? ` with ${startersNote}` : ""}`, "[dry-run]");
     return { done: true };
   }
 
@@ -458,21 +460,11 @@ async function stepMemoryStore() {
 
   writeRepoConfig();
 
-  // Merge scars
-  let existing = [];
-  if (existsSync(learningsPath)) {
-    existing = readJson(learningsPath) || [];
-  }
-  const existingIds = new Set(existing.map((s) => s.id));
-  let added = 0;
   const now = new Date().toISOString();
-  for (const scar of starterScars) {
-    if (!existingIds.has(scar.id)) {
-      existing.push({ ...scar, created_at: now, source_date: now.slice(0, 10) });
-      added++;
-    }
-  }
-  writeJson(learningsPath, existing);
+  writeJson(learningsPath, [
+    ...existing,
+    ...toAdd.map((scar) => ({ ...scar, created_at: now, source_date: now.slice(0, 10) })),
+  ]);
 
   // Starter thread — nudges user to add their own project-specific scar
   const threadsPath = join(storeDir, "threads.json");
@@ -480,7 +472,7 @@ async function stepMemoryStore() {
     writeJson(threadsPath, [
       {
         id: "t-welcome01",
-        text: "Add your first project-specific scar from a real mistake — starter lessons are generic, yours will be relevant",
+        text: "Add your first project-specific scar from a real mistake: when something goes wrong, ask your agent to save it as a scar",
         status: "open",
         created_at: now,
       },
@@ -496,13 +488,11 @@ async function stepMemoryStore() {
   }
 
 
-  const mergeNote = added < starterScars.length
-    ? ` (${added} new, ${starterScars.length - added} already existed)`
-    : "";
-
   log(CHECK,
-    `Created ${storeName} \u2014 your local memory store`,
-    `${starterScars.length} lessons from common mistakes included${mergeNote}`
+    exists ? `Added ${startersNote} to ${storeName}` : `Created ${storeName} \u2014 your local memory store`,
+    toAdd.length > 0
+      ? `${toAdd.length} general lessons from common mistakes included`
+      : "Empty for now: it fills with lessons from your own work. For general ones to start with, run npx gitmem-mcp init --starters"
   );
   return { done: true };
 }

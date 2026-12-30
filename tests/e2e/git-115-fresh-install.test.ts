@@ -57,7 +57,7 @@ beforeAll(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), "gitmem-git115-home-")));
   repo = realpathSync(mkdtempSync(join(tmpdir(), "gitmem-git115-repo-")));
 
-  const init = await run("node", [GITMEM_BIN, "init", "--yes", "--project", PROJECT, "--client", "claude"]);
+  const init = await run("node", [GITMEM_BIN, "init", "--yes", "--starters", "--project", PROJECT, "--client", "claude"]);
   initOut = init.stdout + init.stderr;
 
   // The SessionStart hook, as Claude Code runs it: from the repo, JSON on stdin.

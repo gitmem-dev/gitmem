@@ -16,7 +16,9 @@
 import * as supabase from "../services/supabase-client.js";
 import type { KnowledgeTriple } from "../services/supabase-client.js";
 import { localScarSearch, isLocalSearchReady } from "../services/local-vector-search.js";
-import { recallExcludedTypes } from "../services/config.js";
+import { recallExcludedTypes, recallExcludesStarters } from "../services/config.js";
+import { isStarterLearning } from "../services/gitmem-dir.js";
+import { getLocalFileStorage } from "../services/local-file-storage.js";
 import { hasSupabase, hasVariants, hasMetrics, hasProInsights, getTableName } from "../services/tier.js";
 import { getProject } from "../services/session-state.js";
 import { getStorage } from "../services/storage.js";
@@ -85,6 +87,7 @@ export interface RecallParams {
   issue_id?: string; // Required for variant assignment
   similarity_threshold?: number; // Minimum similarity to include results
   include_wins?: boolean; // Overrides GITMEM_RECALL_WINS (GIT-147)
+  include_starters?: boolean; // Overrides GITMEM_RECALL_STARTERS (OD-684)
   /** GIT-143: the caller's session; its scars are recorded as recalled by it. */
   session_id?: string;
   /** GIT-143: alias of session_id for proxies that strip a parameter named session_id. */
@@ -194,7 +197,17 @@ function untrackedSurfacingNotice(tracked: boolean, scarCount: number): string {
 /**
  * Format scars into a readable response for Claude
  */
-function formatResponse(scars: FormattedScar[], plan: string, dismissals?: Map<string, DismissalCounts>): string {
+function formatResponse(
+  scars: FormattedScar[],
+  plan: string,
+  dismissals?: Map<string, DismissalCounts>,
+  noLessonsYet = false
+): string {
+  if (noLessonsYet) {
+    return `No lessons saved yet, so there is nothing to check this plan against. Carry on.
+
+When something goes wrong or turns out differently than expected, save it with create_learning. The next recall on that topic will show it.`;
+  }
   if (scars.length === 0) {
     return `No relevant scars found for: "${plan.slice(0, 100)}..."
 
@@ -433,6 +446,7 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
   const matchCount = params.match_count || 3;
   const issueId = params.issue_id; // For variant assignment
   const excludeTypes = recallExcludedTypes(params.include_wins);
+  const excludeStarters = recallExcludesStarters(params.include_starters);
 
   // GIT-143: the session these scars are recalled for. When the caller names
   // it, the scars are stamped with it rather than with whichever session this
@@ -469,7 +483,7 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
   if (!hasSupabase()) {
     try {
       const searchTimer = new Timer();
-      const rawScars = await getStorage().search(plan, matchCount, excludeTypes);
+      const rawScars = await getStorage().search(plan, matchCount, { excludeTypes, excludeStarters, onTopic: true });
       const searchLatencyMs = searchTimer.stop();
 
       // GIT-93: free-tier local search also answered — same rule as the Pro path.
@@ -509,7 +523,7 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
       const tracked = addSurfacedScars(recallSurfacedScars, callerSessionId);
 
       const freeFormatted =
-        formatResponse(scars, plan) + untrackedSurfacingNotice(tracked, scars.length);
+        formatResponse(scars, plan, undefined, scars.length === 0 && !getLocalFileStorage().hasOwnLearnings()) + untrackedSurfacingNotice(tracked, scars.length);
       return {
         activated: scars.length > 0,
         plan,
@@ -575,7 +589,7 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
       cache_hit = true;
       network_call = false; // LOCAL - no network call!
 
-      const localResults = await localScarSearch(plan, matchCount, project, excludeTypes);
+      const localResults = await localScarSearch(plan, matchCount, project, { excludeTypes, excludeStarters });
       rawScars = localResults;
     } else {
       console.error("[recall] Local cache not ready, using Supabase fallback");
@@ -585,12 +599,12 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
       // Fallback to Supabase scar_search via ww-mcp
       const supabaseResult = await supabase.cachedScarSearch<ScarRecord>(
         plan,
-        // The store's function cannot leave types out: ask for more, then drop them.
-        excludeTypes.length > 0 ? matchCount * 3 : matchCount,
+        // The store's function cannot leave these out: ask for more, then drop them.
+        excludeTypes.length > 0 || excludeStarters ? matchCount * 3 : matchCount,
         project
       );
       rawScars = supabaseResult.results
-        .filter((s) => !excludeTypes.includes(s.learning_type || "scar"))
+        .filter((s) => !excludeTypes.includes(s.learning_type || "scar") && !(excludeStarters && isStarterLearning(s)))
         .slice(0, matchCount);
       cache_hit = supabaseResult.cache_hit;
       cache_age_ms = supabaseResult.cache_age_ms;

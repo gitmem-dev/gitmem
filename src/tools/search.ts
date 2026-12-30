@@ -18,7 +18,7 @@ import { getProject } from "../services/session-state.js";
 import { getStorage } from "../services/storage.js";
 import { isStarterLearning } from "../services/gitmem-dir.js";
 import { searchDecisions, searchRetiredLearnings } from "../services/decision-store.js";
-import { describeRetirement } from "../services/record-lifecycle.js";
+import { describeRetirement, shortId } from "../services/record-lifecycle.js";
 import {
   Timer,
   recordMetrics,
@@ -56,6 +56,8 @@ export interface SearchResultEntry {
   is_starter?: boolean;
   /** GIT-147: what retired this record. Absent on current ones. */
   retired?: string;
+  /** GIT-147: what later decisions changed in this one. */
+  amended?: string[];
 }
 
 export interface SearchResult {
@@ -120,6 +122,7 @@ function buildSearchDisplay(
     const starterTag = r.is_starter ? ` ${dimText("[starter]")}` : "";
     lines.push(`   ${truncate(r.description, 72)}  id:${r.id.slice(0, 8)}${starterTag}`);
     if (r.retired) lines.push(`   [${r.retired}]`);
+    for (const change of r.amended ?? []) lines.push(`   Changed by ${change}`);
   }
   lines.push("");
   lines.push(`${total_found} results found`);
@@ -159,6 +162,7 @@ async function searchOtherRecords(
           similarity: d.similarity,
           source_linear_issue: d.linear_issue ?? undefined,
           ...(d.retirement && { retired: describeRetirement(d.retirement) }),
+          ...(d.amendments && { amended: d.amendments.map((a) => `${shortId(a.by)}: ${a.what_changed}`) }),
         })),
         ...learnings.map((l) => ({
           id: l.id,

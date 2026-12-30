@@ -23,4 +23,18 @@ Log architectural/operational decision to institutional memory
 | `session_id` | string | No | Current session ID |
 | `project` | string | No | Project namespace (e.g., 'my-project'). Scopes sessions and searches. |
 | `supersedes` | string[] | No | IDs of the scars, wins or decisions this one replaces, in the same project. They are retired as this is saved: recall and session_start stop showing them. |
+| `amends` | object[] | No | Decisions this one changes only in part: `{ id, what_changed }`. They stay in force, with the change shown beside them |
 
+## Replacing or amending
+
+Use `supersedes` when the old decision no longer holds at all. Use `amends` when most of it still does:
+
+```
+create_decision(
+  title: "Yearly billing starts in March",
+  ...,
+  amends: [{ id: "3b976138", what_changed: "Starts in March, not January" }]
+)
+```
+
+`session_start`, `search` and `list_decisions` then show that sentence next to the old decision. If you retire the new one, the note goes away.

@@ -10,7 +10,7 @@ import * as supabase from "./supabase-client.js";
 import { getStorage } from "./storage.js";
 import { getTableName, hasSupabase } from "./tier.js";
 import { bm25Search, tokenize } from "./bm25.js";
-import { getRetirements, rowsById, LifecycleError, type Retirement } from "./record-lifecycle.js";
+import { getAmendments, getRetirements, rowsById, LifecycleError, type Amendment, type Retirement } from "./record-lifecycle.js";
 
 export interface Decision {
   id: string;
@@ -35,7 +35,14 @@ export interface RetiredLearning {
   source_linear_issue?: string | null;
 }
 
-export type Found<T> = T & { similarity: number; retirement?: Retirement };
+/** What has happened to a record since it was written. */
+export interface History {
+  retirement?: Retirement;
+  /** Decisions only. Absent when nothing changed. */
+  amendments?: Amendment[];
+}
+
+export type Found<T> = T & { similarity: number } & History;
 
 const FULL = "id,title,decision,rationale,decision_date,created_at,project,linear_issue,alternatives_considered,personas_involved,docs_affected";
 const LISTED = "id,title,decision,decision_date,created_at,project,linear_issue";
@@ -100,6 +107,11 @@ async function withRetirements<T extends { id: string }>(rows: T[]): Promise<Arr
   return rows.map((r) => ({ ...r, retirement: retirements.get(r.id) }));
 }
 
+async function withHistory<T extends Decision>(rows: T[]): Promise<Array<T & History>> {
+  const [retired, amendments] = await Promise.all([withRetirements(rows), getAmendments(rows.map((r) => r.id))]);
+  return retired.map((r) => (amendments.has(r.id) ? { ...r, amendments: amendments.get(r.id) } : r));
+}
+
 /** Decisions of every project, like the rest of search. Retired ones carry what retired them. */
 export async function searchDecisions(query: string, k: number): Promise<Array<Found<Decision>>> {
   const terms = searchTerms(query);
@@ -112,7 +124,7 @@ export async function searchDecisions(query: string, k: number): Promise<Array<F
         limit: CANDIDATES,
       })
     : await getStorage().query<Decision>("decisions", {});
-  return withRetirements(rank(rows, query, terms, DECISION_TEXT, k));
+  return withHistory(rank(rows, query, terms, DECISION_TEXT, k));
 }
 
 /**
@@ -160,7 +172,7 @@ export interface DecisionFilter {
 }
 
 /** Every decision that matches, newest first. A query matches when all its words are found. */
-export async function listDecisions(filter: DecisionFilter): Promise<Array<Decision & { retirement?: Retirement }>> {
+export async function listDecisions(filter: DecisionFilter): Promise<Array<Decision & History>> {
   const terms = filter.query ? searchTerms(filter.query) : [];
   if (!hasSupabase()) {
     const rows = (await getStorage().query<Decision>("decisions", {}))
@@ -171,7 +183,7 @@ export async function listDecisions(filter: DecisionFilter): Promise<Array<Decis
         terms.every((t) => textOf(d, DECISION_TEXT).includes(t)))
       .sort((a, b) =>
         b.decision_date.localeCompare(a.decision_date) || (b.created_at ?? "").localeCompare(a.created_at ?? ""));
-    return withRetirements(rows);
+    return withHistory(rows);
   }
 
   const conditions = [
@@ -187,13 +199,13 @@ export async function listDecisions(filter: DecisionFilter): Promise<Array<Decis
     },
     order: "decision_date.desc,created_at.desc,id.asc",
   });
-  return withRetirements(rows);
+  return withHistory(rows);
 }
 
 /** One decision in full, by id or id prefix. */
-export async function getDecision(id: string): Promise<Decision & { retirement?: Retirement }> {
+export async function getDecision(id: string): Promise<Decision & History> {
   const rows = await rowsById<Decision>("decisions", id, FULL);
   if (rows.length === 0) throw new LifecycleError(`No decision found with ID "${id}".`);
   if (rows.length > 1) throw new LifecycleError(`ID "${id}" is ambiguous: ${rows.map((r) => r.id).join(", ")}`);
-  return (await withRetirements(rows))[0];
+  return (await withHistory(rows))[0];
 }

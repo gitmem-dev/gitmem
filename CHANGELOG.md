@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`compaction_suggestions` lists what could be retired, and changes nothing.** It finds records that say nearly the same
+  thing and, on Pro, scars that agents said are fixed, corrected by another record or from another project, in the
+  agents' own words. Each suggestion comes with the call that would act on it. (GIT-147)
+- **`retire_record` takes several `ids` at once**, for one reason. All are retired, or none, and
+  `reopen_record(batch: …)` brings them back together. (GIT-147)
+- **`create_decision` takes `amends`**, for a decision that changes an older one only in part. The old one stays, and
+  `session_start`, `search` and `list_decisions` show the change beside it. (GIT-147)
+- **`log` has `offset`** and says when there is more. Each entry now shows its ID. (GIT-147)
+
+### Changed
+
+- **What an agent says when it dismisses a scar is kept** with the usage record on Pro. Before, only `N_A` or `REFUTED`
+  was. (GIT-147)
+- **Critical scars no longer fade.** On Pro with local search, a scar that is often dismissed ranks lower over time. That
+  now leaves out critical ones. (GIT-147)
+
+### Fixed
+
+- **On the free tier, `log` listed decisions from every project.** (GIT-147)
+
 ### Changed
 
 - **New installs start with an empty memory.** `init` used to add 12 general lessons, and early recalls showed little

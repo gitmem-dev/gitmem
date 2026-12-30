@@ -22,6 +22,7 @@ configuration for the server entry. All tools are prefixed `mcp__gitmem__`.
 | `create_learning` | Record a scar (mistake), win (success), or pattern |
 | `create_decision` | Log a decision with rationale and alternatives considered |
 | `retire_record` | A scar or decision is out of date — replaced by another, fixed, or no longer true |
+| `compaction_suggestions` | Memory feels crowded or repetitive — lists duplicates and out-of-date records for the person to review |
 | `list_decisions` | Read past decisions by project, date or text, or open one by ID |
 | `list_threads` | View unresolved work that carries across sessions |
 | `create_thread` | Track something needing follow-up in a future session |

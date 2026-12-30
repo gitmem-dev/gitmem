@@ -825,6 +825,15 @@ function decisionToRefType(decision: string): "explicit" | "acknowledged" | "ref
 }
 
 /**
+ * What is kept with a usage record. compaction_suggestions reads the agent's own
+ * words back from it: "already fixed in …" is how it learns a scar is out of date.
+ */
+function usageContext(title: string, outcome: string, evidence?: string): string {
+  const said = evidence?.replace(/\s+/g, " ").trim();
+  return `${title.slice(0, 60)} (${outcome})${said ? `: ${said.slice(0, 400)}` : ""}`;
+}
+
+/**
  * Auto-bridge Q6 answers (closing_reflection.scars_applied) to scar_usage records.
  * Uses three-pass matching:
  *   1. Structured confirmations from confirm_scars (preferred, includes variant_id)
@@ -893,12 +902,12 @@ function bridgeScarsToUsageRecords(
         if (reflection) {
           // Reflection provides definitive signal
           executionSuccessful = reflection.outcome === "OBEYED" ? true : false;
-          context = `${scar.scar_title.slice(0, 60)} (${reflection.outcome})`;
+          context = usageContext(scar.scar_title, reflection.outcome, reflection.evidence);
         } else {
           // Fall back to confirmation-based default
           // APPLYING/N_A = task proceeded normally (true), REFUTED = outcome unknown (null)
           executionSuccessful = confirmation.decision === "REFUTED" ? undefined : true;
-          context = `${scar.scar_title.slice(0, 60)} (${confirmation.decision})`;
+          context = usageContext(scar.scar_title, confirmation.decision, confirmation.evidence);
         }
 
         autoBridgedScars.push({

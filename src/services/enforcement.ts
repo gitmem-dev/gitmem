@@ -71,7 +71,7 @@ const EXEMPT_TOOLS = new Set([
   "promote_suggestion", "gitmem-ps", "gm-promote",
   "dismiss_suggestion", "gitmem-ds", "gm-dismiss",
   "archive_learning", "gitmem-al", "gm-archive",
-  "retire_record", "reopen_record", "list_decisions",
+  "retire_record", "reopen_record", "list_decisions", "compaction_suggestions",
   "get_transcript", "gitmem-gt",
   "search_transcripts", "gitmem-stx", "gm-stx",
   "gitmem-help",

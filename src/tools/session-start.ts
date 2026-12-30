@@ -12,7 +12,7 @@
  * createSessionRecord is fire-and-forget.
  */
 
-import { getRetirements } from "../services/record-lifecycle.js";
+import { getAmendments, getRetirements, shortId } from "../services/record-lifecycle.js";
 import * as fs from "fs";
 import * as path from "path";
 import { v4 as uuidv4 } from "uuid";
@@ -337,6 +337,20 @@ async function withoutRetired<T extends { id: string }>(decisions: T[]): Promise
   }
 }
 
+/** Put beside each decision what later ones changed in it (GIT-147). Without it the old text would read as current. */
+async function withAmendments(decisions: RecentDecision[]): Promise<RecentDecision[]> {
+  try {
+    const amendments = await getAmendments(decisions.map((d) => d.id));
+    return decisions.map((d) => {
+      const amended = amendments.get(d.id)?.map((a) => `${shortId(a.by)}: ${a.what_changed}`);
+      return amended ? { ...d, amended } : d;
+    });
+  } catch (error) {
+    console.error("[session_start] Could not check for amended decisions:", error instanceof Error ? error.message : error);
+    return decisions;
+  }
+}
+
 /**
  * Load recent decisions with caching
  *
@@ -371,12 +385,12 @@ async function loadRecentDecisions(
     const latency_ms = timer.stop();
     console.error(`[session_start] Loaded ${decisions.length} decisions, ${timeScoped.length} current from the last 5 days, cache_hit=${cache_hit}`);
 
-    const result = timeScoped.slice(0, limit).map((d) => ({
+    const result = await withAmendments(timeScoped.slice(0, limit).map((d) => ({
       id: d.id,
       title: d.title,
       decision: d.decision,
       date: formatDate(d.decision_date),
-    }));
+    })));
 
     return {
       decisions: result,
@@ -576,14 +590,14 @@ async function sessionStartFree(
     const freeDecisionCutoff = new Date();
     freeDecisionCutoff.setDate(freeDecisionCutoff.getDate() - 5);
     const freeDecisionCutoffStr = freeDecisionCutoff.toISOString().split("T")[0];
-    decisions = (await withoutRetired(decisionRecords.filter((d) => d.decision_date >= freeDecisionCutoffStr)))
+    decisions = await withAmendments((await withoutRetired(decisionRecords.filter((d) => d.decision_date >= freeDecisionCutoffStr)))
       .slice(0, 3)
       .map((d) => ({
         id: d.id,
         title: d.title,
         decision: d.decision,
         date: formatDate(d.decision_date),
-      }));
+      })));
   } catch (error) {
     console.error("[session_start] Failed to load decisions:", error);
   }
@@ -1075,6 +1089,7 @@ function formatStartDisplay(result: SessionStartResult, displayInfoMap?: Map<str
     for (const d of result.recent_decisions!.slice(0, 3)) {
       const title = d.title.length > 50 ? d.title.slice(0, 47) + "..." : d.title;
       visual.push(`  ${title} · ${d.date}`);
+      for (const change of d.amended ?? []) visual.push(`    Changed by ${change.length > 90 ? change.slice(0, 87) + "..." : change}`);
     }
   }
 

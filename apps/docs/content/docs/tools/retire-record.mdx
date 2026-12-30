@@ -1,19 +1,21 @@
 ---
 title: "retire_record"
-description: "Retire a scar, win, pattern or decision that is out of date: another record replaces it, or it is fixed or no longer true."
+description: "Retire scars, wins, patterns or decisions that are out of date: replaced, fixed or no longer true."
 ---
 
 # retire_record
 
 **Tier:** Free
 
-Retire a scar, win, pattern or decision that is out of date: another record replaces it, or it is fixed or no longer true. recall and session_start stop showing it; search still finds it, marked. Nothing is deleted, and reopen_record undoes it. Give exactly one of replaced_by or evidence.
+Retire scars, wins, patterns or decisions that are out of date: another record replaces them, or they are fixed or no longer true. recall and session_start stop showing them; search still finds them, marked. Nothing is deleted, and reopen_record undoes it. Give one of id or ids, and one of replaced_by or evidence.
 
 ## Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `id` | string | Yes | ID of the record to retire: the UUID, or the short ID shown by recall, search or list_decisions |
-| `replaced_by` | string | No | ID of the record that replaces it, in the same project |
-| `evidence` | string | No | What makes it out of date when nothing replaces it: a commit, a PR, or the reason it no longer applies |
+| `id` | string | One of `id`, `ids` | ID of the record to retire: the UUID, or the short ID shown by recall, search or list_decisions |
+| `ids` | string[] | One of `id`, `ids` | Several records to retire for the same reason, such as duplicates of one scar. All are retired, or none |
+| `replaced_by` | string | One of `replaced_by`, `evidence` | ID of the record that replaces it, in the same project |
+| `evidence` | string | One of `replaced_by`, `evidence` | What makes it out of date when nothing replaces it: a commit, a PR, or the reason it no longer applies |
 
+With `ids`, the answer has a batch ID. `reopen_record(batch: "…")` brings all of them back.

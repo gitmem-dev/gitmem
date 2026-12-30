@@ -303,6 +303,8 @@ describe("session_close auto-bridge", () => {
       const scars = getBatchedScars();
       expect(scars.length).toBe(1);
       expect(scars[0].execution_successful).toBe(true); // N_A → true, NOT undefined
+      // compaction_suggestions reads the agent's words back from here (GIT-147)
+      expect(scars[0].reference_context).toMatch(/^Done != Deployed \(N_A\): Substantive evidence text/);
     });
 
     it("REFUTED confirmation → execution_successful: undefined", async () => {
@@ -368,7 +370,7 @@ describe("session_close auto-bridge", () => {
       expect(result.success).toBe(true);
       const scars = getBatchedScars();
       expect(scars[0].execution_successful).toBe(false);
-      expect(scars[0].reference_context).toContain("REFUTED");
+      expect(scars[0].reference_context).toMatch(/\(REFUTED\): Substantive reflection evidence/);
     });
   });
 

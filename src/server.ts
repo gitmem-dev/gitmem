@@ -54,7 +54,9 @@ import type { ArchiveLearningParams } from "./tools/archive-learning.js";
 import { retireRecord, reopenRecord } from "./tools/retire-record.js";
 import type { RetireRecordParams, ReopenRecordParams } from "./schemas/retire-record.js";
 import { listDecisions } from "./tools/list-decisions.js";
+import { compactionSuggestions } from "./tools/compaction-suggestions.js";
 import type { ListDecisionsParams } from "./schemas/list-decisions.js";
+import type { CompactionSuggestionsParams } from "./schemas/compaction-suggestions.js";
 import { contributeFeedback } from "./tools/contribute-feedback.js";
 import type { ContributeFeedbackParams } from "./schemas/contribute-feedback.js";
 import { indexDocs } from "./tools/index-docs.js";
@@ -299,6 +301,9 @@ export function createServer(): Server {
         case "list_decisions":
           result = await listDecisions(toolArgs as unknown as ListDecisionsParams);
           break;
+        case "compaction_suggestions":
+          result = await compactionSuggestions(toolArgs as unknown as CompactionSuggestionsParams);
+          break;
         case "contribute_feedback":
         case "gitmem-fb":
         case "gm-feedback":
@@ -331,6 +336,7 @@ export function createServer(): Server {
             { alias: "retire_record", full: "retire_record", description: "Retire a learning or decision (replaced or resolved)" },
             { alias: "reopen_record", full: "reopen_record", description: "Bring a retired learning or decision back" },
             { alias: "list_decisions", full: "list_decisions", description: "Read decisions by project, date, text or ID" },
+            { alias: "compaction_suggestions", full: "compaction_suggestions", description: "Suggest duplicates and out-of-date records to retire (changes nothing)" },
             { alias: "gitmem-graph", full: "graph_traverse", description: "Traverse knowledge graph over institutional memory" },
             { alias: "gitmem-fb", full: "contribute_feedback", description: "Submit feedback about gitmem (10/session limit)" },
             { alias: "gitmem-idx", full: "index_docs", description: "Index markdown docs for semantic search" },

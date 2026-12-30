@@ -7,11 +7,12 @@ description: "Bring back a learning or decision retired with retire_record, supe
 
 **Tier:** Free
 
-Bring back a learning or decision retired with retire_record, supersedes or archive_learning.
+Bring back a learning or decision retired with retire_record, supersedes or archive_learning, or everything one retire_record call retired.
 
 ## Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `id` | string | Yes | ID of the retired record: the UUID or its short ID |
+| `id` | string | One of the two | ID of the retired record: the UUID or its short ID |
+| `batch` | string | One of the two | The batch ID that retire_record printed. Brings back everything that call retired |
 

@@ -3,13 +3,14 @@
  */
 
 import { z } from "zod";
-import { ProjectSchema, ScarSeveritySchema, LearningTypeSchema, PositiveIntSchema } from "./common.js";
+import { ProjectSchema, ScarSeveritySchema, LearningTypeSchema, PositiveIntSchema, NonNegativeIntSchema } from "./common.js";
 
 /**
  * Log parameters schema
  */
 export const LogParamsSchema = z.object({
   limit: PositiveIntSchema.optional(),
+  offset: NonNegativeIntSchema.optional(),
   project: ProjectSchema.optional(),
   learning_type: LearningTypeSchema.optional(),
   severity: ScarSeveritySchema.optional(),

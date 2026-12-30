@@ -23,13 +23,15 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { formatTimestamp } from "../services/timezone.js";
 import { wrapDisplay, relativeTime, truncate, SEV, TYPE, productLine, dimText } from "../services/display-protocol.js";
-import { describeRetirement, getRetirements } from "../services/record-lifecycle.js";
+import { describeRetirement, getRetirements, shortId } from "../services/record-lifecycle.js";
 import type { Project, PerformanceBreakdown, PerformanceData } from "../types/index.js";
 
 // --- Types ---
 
 export interface LogParams {
   limit?: number;
+  /** Entries to skip, for the next page. */
+  offset?: number;
   project?: Project;
   learning_type?: "scar" | "win" | "pattern" | "anti_pattern";
   severity?: "critical" | "high" | "medium" | "low";
@@ -51,7 +53,10 @@ export interface LogEntry {
 
 export interface LogResult {
   entries: LogEntry[];
+  /** Entries on this page. */
   total: number;
+  /** Offset of the next page. Absent on the last one. */
+  next_offset?: number;
   filters: {
     project: string;
     learning_type?: string;
@@ -65,9 +70,9 @@ export interface LogResult {
 
 // --- Display Formatting ---
 
-function buildLogDisplay(entries: LogEntry[], total: number, filters: LogResult["filters"]): string {
+function buildLogDisplay(entries: LogEntry[], total: number, filters: LogResult["filters"], offset = 0, nextOffset?: number): string {
   const lines: string[] = [];
-  lines.push(productLine("log", `${total} most recent · ${filters.project}`));
+  lines.push(productLine("log", offset > 0 && total > 0 ? `${offset + 1}-${offset + total} · ${filters.project}` : `${total} most recent · ${filters.project}`));
   const fp: string[] = [];
   if (filters.learning_type) fp.push(`type=${filters.learning_type}`);
   if (filters.severity) fp.push(`severity=${filters.severity}`);
@@ -75,7 +80,7 @@ function buildLogDisplay(entries: LogEntry[], total: number, filters: LogResult[
   if (fp.length > 0) lines.push(`Filters: ${fp.join(", ")}`);
   lines.push("");
   if (entries.length === 0) {
-    lines.push("No entries found.");
+    lines.push(offset > 0 ? "No more entries." : "No entries found.");
     return wrapDisplay(lines.join("\n"));
   }
   for (const e of entries) {
@@ -84,7 +89,7 @@ function buildLogDisplay(entries: LogEntry[], total: number, filters: LogResult[
     const t = truncate(e.title, 50);
     const time = relativeTime(e.created_at);
     const issue = e.source_linear_issue ? `  ${e.source_linear_issue}` : "";
-    lines.push(`${te} ${se} ${t.padEnd(52)} ${time.padStart(6)}${issue}${e.retired ? `  [${e.retired}]` : ""}`);
+    lines.push(`${te} ${se} ${t.padEnd(52)} ${time.padStart(6)}  id:${shortId(e.id)}${issue}${e.retired ? `  [${e.retired}]` : ""}`);
   }
   lines.push("");
   const counts: Record<string, number> = {};
@@ -95,6 +100,7 @@ function buildLogDisplay(entries: LogEntry[], total: number, filters: LogResult[
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([type, n]) => `${n} ${type}${n !== 1 ? "s" : ""}`);
   lines.push(`${total} total: ${cp.join(", ")}`);
+  if (nextOffset) lines.push(dimText(`More: offset ${nextOffset}`));
   return wrapDisplay(lines.join("\n"));
 }
 
@@ -105,6 +111,7 @@ export async function log(params: LogParams): Promise<LogResult> {
   const metricsId = uuidv4();
 
   const limit = params.limit || 10;
+  const offset = params.offset ?? 0;
   const project: Project = params.project || getProject() as Project || "default";
   const typeFilter = params.learning_type;
   const severityFilter = params.severity;
@@ -132,21 +139,20 @@ export async function log(params: LogParams): Promise<LogResult> {
       const records = await storage.query<LogEntry>("learnings", {
         filters,
         order: "created_at.desc",
-        limit: limit * 2, // fetch extra since we merge with decisions
       });
 
       // Also fetch decisions (unless filtering by learning_type or severity, which don't apply to decisions)
       let allEntries: LogEntry[] = [...records];
       if (!typeFilter && !severityFilter) {
         try {
-          const decisions = await storage.query<{
+          const decisions = (await storage.query<{
             id: string;
             title: string;
             decision: string;
             created_at: string;
             linear_issue?: string;
             project?: string;
-          }>("decisions", { order: "created_at.desc", limit: limit * 2 });
+          }>("decisions", { order: "created_at.desc" })).filter((d) => (d.project || "default") === project);
 
           const retirements = await getRetirements(decisions.map(d => d.id));
           const decisionEntries: LogEntry[] = decisions.map(d => ({
@@ -171,7 +177,8 @@ export async function log(params: LogParams): Promise<LogResult> {
       if (sinceDate) {
         filtered = filtered.filter(r => r.created_at >= sinceDate!);
       }
-      filtered = filtered.slice(0, limit);
+      const nextOffset = filtered.length > offset + limit ? offset + limit : undefined;
+      filtered = filtered.slice(offset, offset + limit);
 
       const queryLatencyMs = queryTimer.stop();
       const latencyMs = timer.stop();
@@ -187,8 +194,9 @@ export async function log(params: LogParams): Promise<LogResult> {
       return {
         entries: filtered.map(e => ({ ...e, created_at: formatTimestamp(e.created_at) })),
         total: filtered.length,
+        ...(nextOffset && { next_offset: nextOffset }),
         filters: filtersObj,
-        display: buildLogDisplay(filtered, filtered.length, filtersObj),
+        display: buildLogDisplay(filtered, filtered.length, filtersObj, offset, nextOffset),
         performance: buildPerformanceData("log", latencyMs, filtered.length, {
           search_mode: "local",
         }),
@@ -235,12 +243,16 @@ export async function log(params: LogParams): Promise<LogResult> {
       filters.created_at = `gte.${sinceDate}`;
     }
 
-    const records = await supabase.directQuery<LogEntry>(getTableName("learnings"), {
+    // One more than asked for, to know whether there is a next page.
+    const page = await supabase.directQuery<LogEntry>(getTableName("learnings"), {
       select: "id,title,learning_type,severity,created_at,source_linear_issue,project,persona_name",
       filters,
-      order: "created_at.desc",
-      limit,
+      order: "created_at.desc,id.asc",
+      limit: limit + 1,
+      offset,
     });
+    const records = page.slice(0, limit);
+    const nextOffset = page.length > limit ? offset + limit : undefined;
 
     const queryLatencyMs = queryTimer.stop();
     const latencyMs = timer.stop();
@@ -281,8 +293,9 @@ export async function log(params: LogParams): Promise<LogResult> {
     return {
       entries: records.map(e => ({ ...e, created_at: formatTimestamp(e.created_at) })),
       total: records.length,
+      ...(nextOffset && { next_offset: nextOffset }),
       filters: filtersObj,
-      display: buildLogDisplay(records, records.length, filtersObj),
+      display: buildLogDisplay(records, records.length, filtersObj, offset, nextOffset),
       performance: perfData,
     };
   } catch (error) {

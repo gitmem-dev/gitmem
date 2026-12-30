@@ -154,6 +154,25 @@ jobs:
   # fall back to node and bash builtins there; on 1.10.0 that fallback left
   # Stop enforcement inactive and nothing noticed, because every runner and
   # dev machine the suite had run on had jq.
+  # The docs site is built from src/tools/definitions.ts and only deployed after a merge.
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Build the docs site
+        run: |
+          npm ci --legacy-peer-deps
+          npm run build
+          cd apps/docs
+          npm ci
+          npm run build
+
   hooks-without-jq:
     runs-on: ubuntu-latest
     container: node:20-bookworm-slim

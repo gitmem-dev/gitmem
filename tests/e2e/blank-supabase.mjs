@@ -721,7 +721,8 @@ async function projects() {
   const netlog = join(outDir, `netlog-${label}-projects.jsonl`);
   writeFileSync(netlog, "");
   const stderr = [];
-  const srv = await startServer({ home, gitmemDir, ollamaUrl: ollama.url, netlog, stderrSink: stderr });
+  // GIT-144: GITMEM_PROJECT counts as naming a project, and one step names none.
+  const srv = await startServer({ home, gitmemDir, ollamaUrl: ollama.url, netlog, stderrSink: stderr, extraEnv: { GITMEM_PROJECT: "" } });
   await waitQuiet(netlog, { minMs: 2000 });
 
   const steps = [];

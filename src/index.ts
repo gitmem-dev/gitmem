@@ -8,6 +8,7 @@
  * Environment variables:
  * - SUPABASE_URL: Supabase project URL
  * - SUPABASE_SERVICE_ROLE_KEY or SUPABASE_KEY: Supabase auth key
+ *   (each also as <NAME>_FILE, the path of a file that holds it)
  */
 
 import { runServer } from "./server.js";

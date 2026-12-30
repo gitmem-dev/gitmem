@@ -882,7 +882,7 @@ export const TOOLS = [
   {
     name: "health",
     description:
-      "Show write health for the current session. Reports success/failure rates for all tracked fire-and-forget operations (metrics, cache, triple writes, embeddings, scar usage). Use this to diagnose silent failures.",
+      "Show write health for the current session. Reports success/failure rates for all tracked fire-and-forget operations (metrics, cache, triple writes, embeddings, scar usage), whether writes reach the store, and which embedding provider is used or why it is off. Use this to diagnose silent failures.",
     inputSchema: {
       type: "object" as const,
       properties: {

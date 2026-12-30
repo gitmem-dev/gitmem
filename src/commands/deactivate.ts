@@ -21,6 +21,7 @@ import {
   clearLicenseCache,
   getLicenseKey,
   getValidationUrl,
+  unusableSecretFiles,
 } from "../services/license.js";
 import { writePrivateFileSync, wasReadableByOthers } from "../services/private-file.js";
 
@@ -122,7 +123,8 @@ function removeSavedKeys(gitmemDir: string, configPath: string): void {
   console.log("");
   console.log("No request was made to the license server: this device stays registered.");
   console.log("gitmem now reads the license key and credentials from the environment only");
-  console.log("(GITMEM_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OPENROUTER_API_KEY).");
+  console.log("(GITMEM_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OPENROUTER_API_KEY,");
+  console.log("or their _FILE variables).");
   console.log("Restart your editor to apply.");
 }
 
@@ -155,6 +157,14 @@ export async function main(args: string[]): Promise<void> {
     config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
   } catch {
     console.error("Error reading config.json");
+    process.exit(1);
+  }
+
+  // Without the key the device cannot be released, and removing the saved keys
+  // would leave it registered with nothing to release it by.
+  if (unusableSecretFiles().includes("GITMEM_API_KEY_FILE")) {
+    console.error("Error: GITMEM_API_KEY_FILE is set but not usable (see the warning above). Fix the file or unset the variable.");
+    console.error("Nothing was changed.");
     process.exit(1);
   }
 

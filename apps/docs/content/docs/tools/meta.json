@@ -9,6 +9,7 @@
     "cache-health",
     "cache-status",
     "cleanup-threads",
+    "compaction-suggestions",
     "confirm-scars",
     "create-decision",
     "create-learning",

@@ -74,7 +74,7 @@ describe("GIT-89: session identity survives an MCP server restart", () => {
     root = mkdtempSync(join(tmpdir(), "gitmem-git89-e2e-"));
     // Isolate the store: this suite must never touch the developer's real
     // .gitmem, and must not depend on what happens to be in it (GIT-92).
-    env = { ...createTierEnv("free"), GITMEM_DIR: root, HOME: root };
+    env = { ...createTierEnv("free"), GITMEM_DIR: root, HOME: root, USERPROFILE: root };
     mcp = await createMcpClient(env, { cwd: root });
   });
 
@@ -184,7 +184,7 @@ describe("GIT-89: session identity survives an MCP server restart", () => {
     // an {"error": ...} body is not a close. Checking only for absence of the
     // words "No active session" passed this test while it was broken.
     expect(res.isError ?? false).toBe(false);
-    expect(text).not.toMatch(/session_id.*Required/i);
+    expect(text).not.toMatch(/session_id: (Required|Invalid)/i);
     expect(text).not.toMatch(/Invalid parameters/i);
     expect(text).not.toMatch(NO_ACTIVE_SESSION);
   });

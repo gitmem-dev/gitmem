@@ -8,9 +8,9 @@
  */
 
 import { searchDocs as doSearch, getIndexStats } from "../services/doc-index.js";
-import { getProject } from "../services/session-state.js";
 import { wrapDisplay, productLine, dimText, truncate } from "../services/display-protocol.js";
 import type { Project } from "../types/index.js";
+import { resolveProject } from "../services/project.js";
 
 export interface SearchDocsParams {
   query: string;
@@ -46,8 +46,7 @@ export async function searchDocsHandler(
   params: SearchDocsParams
 ): Promise<SearchDocsResult> {
   const query = params.query;
-  const project: string =
-    params.project || (getProject() as string) || "default";
+  const project: string = resolveProject(params.project);
   const category = params.category;
   const matchCount = params.match_count || 5;
 

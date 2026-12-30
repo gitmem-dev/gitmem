@@ -37,6 +37,8 @@ const CLI_COMMAND_ALLOWLIST = new Set([
   // GIT-91: invoked only via bin/gitmem.js `migrate-root`, never imported by the
   // server, so its output cannot reach the MCP stdio stream.
   "src/commands/migrate-root.ts",
+  // GIT-140: likewise, `migrate-project`.
+  "src/commands/migrate-project.ts",
 ]);
 
 describe("no console.log in src/", () => {
@@ -51,7 +53,7 @@ describe("no console.log in src/", () => {
     const violations: string[] = [];
 
     for (const file of files) {
-      const relative = file.replace(srcDir, "src");
+      const relative = file.replace(srcDir, "src").replace(/\\/g, "/"); // Windows: src\commands\...
       // CLI commands use stdout directly — not MCP stdio
       if (CLI_COMMAND_ALLOWLIST.has(relative)) continue;
 

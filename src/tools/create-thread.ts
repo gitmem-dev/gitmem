@@ -14,9 +14,9 @@
  * Performance target: <500ms (Supabase write + file write)
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { getTableName, getTier, hasSupabase } from "../services/tier.js";
-import { getThreads, setThreads, getCurrentSession, getProject } from "../services/session-state.js";
+import { getThreads, setThreads, getCurrentSession } from "../services/session-state.js";
 import {
   generateThreadId,
   loadThreadsFile,
@@ -42,6 +42,7 @@ import { wrapDisplay, truncate } from "../services/display-protocol.js";
 import { formatThreadForDisplay } from "../services/timezone.js";
 import type { ThreadWithEmbedding } from "../services/thread-dedup.js";
 import type { ThreadObject, PerformanceData, Project, WriteResult, StoredIn } from "../types/index.js";
+import { resolveProject } from "../services/project.js";
 
 // --- Types ---
 
@@ -133,7 +134,7 @@ export async function createThread(
 
   const session = getCurrentSession();
   const sessionId = session?.sessionId;
-  const project = params.project || getProject() || "default";
+  const project = resolveProject(params.project);
   const trimmedText = params.text.trim();
 
   // GIT-67 / R5: fail loud with no ID when there is no session to own the

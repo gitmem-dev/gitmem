@@ -46,11 +46,23 @@ function stem(word: string): string {
 
 // --- Tokenization ---
 
-/** Tokenize and stem text. Strips punctuation, lowercases, stems. */
+/** Scripts that put no spaces between words. */
+const UNSPACED_RE = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}ー]+/gu;
+
+/** "東京都" -> "東京 京都": every two neighbours, which finds words without a dictionary. */
+function pairs(run: string): string {
+  const chars = [...run];
+  if (chars.length < 3) return ` ${run} `;
+  return ` ${chars.slice(1).map((c, i) => chars[i] + c).join(" ")} `;
+}
+
+/** Tokenize and stem text, in any script. Strips punctuation, lowercases, stems. */
 export function tokenize(text: string): string[] {
   return text
+    .normalize("NFC")
     .toLowerCase()
-    .replace(/[^\w\s-]/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, " ")
+    .replace(UNSPACED_RE, pairs)
     .split(/\s+/)
     .filter((t) => t.length > 1)
     .map(stem);
@@ -59,7 +71,7 @@ export function tokenize(text: string): string[] {
 // --- Topic check ---
 
 /** Words that say nothing about what a plan is about. */
-const COMMON_WORDS = new Set(
+export const COMMON_WORDS = new Set(
   (
     "a about above after again all also am an and any are as at be because been before being below between both but by " +
     "can could did do does doing down during each else even every few find for from further get give had has have having " +

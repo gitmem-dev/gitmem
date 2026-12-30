@@ -12,6 +12,7 @@
  */
 
 import { existsSync, mkdirSync, writeFileSync, readdirSync, statSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 import {
   DiagnosticsCollector,
@@ -21,14 +22,14 @@ import {
   runBenchmark,
   anonymizeSupabaseUrl,
   anonymizePath,
-  isApiKeyConfigured,
   getSafeEnvironmentInfo,
 } from "../diagnostics/index.js";
-import { getCache, CacheService } from "../services/cache.js";
+import { getCache, CacheService, defaultCacheDir } from "../services/cache.js";
 import { isPermissionDenied, permissionAdvice } from "../services/store-permission.js";
 import { getTier, hasSupabase } from "../services/tier.js";
 import { getGitmemDir } from "../services/gitmem-dir.js";
-import { getOpenRouterUrl, getProConfig } from "../services/license.js";
+import { getOpenAiUrl, getOpenRouterUrl, getProConfig, unusableSecretFiles } from "../services/license.js";
+import { detectProvider } from "../services/embedding.js";
 
 // Report version for schema compatibility
 const REPORT_VERSION = "1.0.0";
@@ -82,29 +83,15 @@ export async function runQuickCheck(): Promise<{
   // Detect tier and configuration
   const tier = getTier();
   const { supabaseUrl, supabaseKey } = getProConfig();
-  const openaiKey = process.env.OPENAI_API_KEY;
-  const openrouterKey = process.env.OPENROUTER_API_KEY;
-  const ollamaUrl = process.env.OLLAMA_URL;
-
-  // Determine embedding provider
-  let embeddingProvider = "none";
-  let embeddingConfigured = false;
-  if (isApiKeyConfigured(openaiKey)) {
-    embeddingProvider = "openai";
-    embeddingConfigured = true;
-  } else if (isApiKeyConfigured(openrouterKey)) {
-    embeddingProvider = "openrouter";
-    embeddingConfigured = true;
-  } else if (ollamaUrl) {
-    embeddingProvider = "ollama";
-    embeddingConfigured = true;
-  }
+  // The server's own detection, so check looks at the provider the server would use.
+  const embedding = detectProvider();
+  const embeddingProvider = embedding.requested ?? embedding.provider;
+  const embeddingConfigured = embeddingProvider !== "none";
 
   // Cache check
   const cache = getCache();
   const cacheEnabled = cache.isEnabled();
-  const cachePath = process.env.GITMEM_CACHE_DIR ||
-    (process.env.HOME ? `${process.env.HOME}/.cache/gitmem` : "/tmp/gitmem-cache");
+  const cachePath = defaultCacheDir();
 
   const configuration: DiagnosticReport["configuration"] = {
     supabaseConfigured: hasSupabase(),
@@ -140,7 +127,13 @@ export async function runQuickCheck(): Promise<{
   }
 
   // Health check: Supabase connection
-  if (hasSupabase()) {
+  const unusableSupabaseFiles = unusableSecretFiles().filter((name) => name.startsWith("SUPABASE_"));
+  if (unusableSupabaseFiles.length > 0) {
+    health.supabase = {
+      status: "fail",
+      message: `${unusableSupabaseFiles.join(", ")} is not usable (see the warning above); Supabase was not checked`,
+    };
+  } else if (hasSupabase()) {
     try {
       const startTime = Date.now();
       // Try to fetch from Supabase REST API
@@ -184,13 +177,18 @@ export async function runQuickCheck(): Promise<{
   }
 
   // Health check: Embedding provider
-  if (embeddingConfigured) {
+  if (embedding.offReason) {
+    const notChecked = embedding.requested
+      ? ` (see the warning above); ${embedding.requested === "openai" ? "OpenAI" : "OpenRouter"} was not checked`
+      : "";
+    health.embedding = { status: "fail", message: `${embedding.offReason}${notChecked}` };
+  } else if (embeddingConfigured) {
     if (embeddingProvider === "openai") {
       try {
         const startTime = Date.now();
-        const response = await fetch("https://api.openai.com/v1/models", {
+        const response = await fetch(getOpenAiUrl("models")!, {
           headers: {
-            Authorization: `Bearer ${openaiKey}`,
+            Authorization: `Bearer ${embedding.apiKey}`,
           },
           signal: AbortSignal.timeout(5_000),
         });
@@ -216,47 +214,39 @@ export async function runQuickCheck(): Promise<{
         };
       }
     } else if (embeddingProvider === "openrouter") {
-      const modelsUrl = getOpenRouterUrl("models");
-      if (!modelsUrl) {
-        health.embedding = {
-          status: "fail",
-          message: "OPENROUTER_BASE_URL is not usable (see the warning above); OpenRouter was not checked",
-        };
-      } else {
-        try {
-          const startTime = Date.now();
-          const response = await fetch(modelsUrl, {
-            headers: {
-              Authorization: `Bearer ${openrouterKey}`,
-            },
-            signal: AbortSignal.timeout(5_000),
-          });
-          const durationMs = Date.now() - startTime;
+      try {
+        const startTime = Date.now();
+        const response = await fetch(getOpenRouterUrl("models")!, {
+          headers: {
+            Authorization: `Bearer ${embedding.apiKey}`,
+          },
+          signal: AbortSignal.timeout(5_000),
+        });
+        const durationMs = Date.now() - startTime;
 
-          if (response.ok) {
-            health.embedding = {
-              status: "pass",
-              message: "OpenRouter API accessible",
-              durationMs,
-            };
-          } else {
-            health.embedding = {
-              status: "fail",
-              message: `OpenRouter API returned ${response.status}`,
-              durationMs,
-            };
-          }
-        } catch (error) {
+        if (response.ok) {
+          health.embedding = {
+            status: "pass",
+            message: "OpenRouter API accessible",
+            durationMs,
+          };
+        } else {
           health.embedding = {
             status: "fail",
-            message: `OpenRouter connection failed: ${error instanceof Error ? error.message : String(error)}`,
+            message: `OpenRouter API returned ${response.status}`,
+            durationMs,
           };
         }
+      } catch (error) {
+        health.embedding = {
+          status: "fail",
+          message: `OpenRouter connection failed: ${error instanceof Error ? error.message : String(error)}`,
+        };
       }
     } else if (embeddingProvider === "ollama") {
       try {
         const startTime = Date.now();
-        const response = await fetch(`${ollamaUrl}/api/tags`, {
+        const response = await fetch(embedding.apiUrl.replace(/\/api\/embed$/, "/api/tags"), {
           signal: AbortSignal.timeout(5_000),
         });
         const durationMs = Date.now() - startTime;
@@ -409,7 +399,7 @@ async function runFullCheck(): Promise<DiagnosticReport["benchmarks"]> {
       "coldStart",
       async () => {
         // Simulate cold start by creating new cache instance
-        const testCache = new CacheService(`/tmp/gitmem-bench-${Date.now()}`);
+        const testCache = new CacheService(join(tmpdir(), `gitmem-bench-${Date.now()}`));
         await testCache.getStats();
       },
       5

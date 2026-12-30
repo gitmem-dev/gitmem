@@ -10,11 +10,35 @@
 import * as fs from "fs";
 import * as path from "path";
 import { bm25Search, sharesTopic, type BM25Document } from "./bm25.js";
+import { withLockSync } from "./file-lock.js";
 import { getGitmemDir, isStarterLearning } from "./gitmem-dir.js";
+import { writeWholeFileSync } from "./windows-files.js";
 import type { LearningSearchOptions, RelevantScar } from "../types/index.js";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 const WARN_FILE_SIZE = 1 * 1024 * 1024; // 1MB
+
+/**
+ * The records in a store file; none when there is no file.
+ *
+ * Throws when the file is damaged. Taking it for an empty one would answer
+ * "nothing there", and the next save would overwrite what is still in it.
+ */
+export function readStoreFile<T>(filePath: string): T[] {
+  if (!fs.existsSync(filePath)) return [];
+  const raw = fs.readFileSync(filePath, "utf-8");
+  if (raw.trim() === "") return [];
+  let rows: unknown;
+  try {
+    rows = JSON.parse(raw);
+  } catch {
+    // Reported below, with what to do about it.
+  }
+  if (!Array.isArray(rows)) {
+    throw new Error(`${filePath} is damaged: it is not a JSON list. gitmem leaves it as it is. Repair it, or move it away to start a new one.`);
+  }
+  return rows as T[];
+}
 
 export class LocalFileStorage {
   private basePath: string;
@@ -34,16 +58,16 @@ export class LocalFileStorage {
     return path.join(this.basePath, `${collection}.json`);
   }
 
+  /**
+   * GIT-140: hold this while reading a file in order to write it back, so that
+   * two processes (a second server, `migrate-project`) do not undo each other.
+   */
+  private withLock<T>(collection: string, fn: () => T): T {
+    return withLockSync(`${this.getFilePath(collection)}.lock`, fn);
+  }
+
   private readCollection<T>(collection: string): T[] {
-    const filePath = this.getFilePath(collection);
-    if (!fs.existsSync(filePath)) return [];
-    try {
-      const raw = fs.readFileSync(filePath, "utf-8");
-      return JSON.parse(raw) as T[];
-    } catch {
-      console.error(`[local-storage] Failed to read ${collection}.json, starting fresh`);
-      return [];
-    }
+    return readStoreFile<T>(this.getFilePath(collection));
   }
 
   private writeCollection<T>(collection: string, data: T[]): void {
@@ -59,11 +83,11 @@ export class LocalFileStorage {
       console.error(`[local-storage] ${collection}.json exceeds 10MB, evicting oldest entries`);
       // Keep most recent 80% of entries
       const trimmed = data.slice(Math.floor(data.length * 0.2));
-      fs.writeFileSync(filePath, JSON.stringify(trimmed, null, 2), "utf-8");
+      writeWholeFileSync(filePath, JSON.stringify(trimmed, null, 2));
       return;
     }
 
-    fs.writeFileSync(filePath, json, "utf-8");
+    writeWholeFileSync(filePath, json);
   }
 
   /**
@@ -129,28 +153,32 @@ export class LocalFileStorage {
     collection: string,
     data: T & { id: string }
   ): Promise<T> {
-    const records = this.readCollection<T>(collection);
-    const existingIndex = records.findIndex((r) => r.id === data.id);
+    return this.withLock(collection, () => {
+      const records = this.readCollection<T>(collection);
+      const existingIndex = records.findIndex((r) => r.id === data.id);
 
-    if (existingIndex >= 0) {
-      records[existingIndex] = { ...records[existingIndex], ...data };
-    } else {
-      records.push(data);
-    }
+      if (existingIndex >= 0) {
+        records[existingIndex] = { ...records[existingIndex], ...data };
+      } else {
+        records.push(data);
+      }
 
-    this.writeCollection(collection, records);
-    return data;
+      this.writeCollection(collection, records);
+      return data;
+    });
   }
 
   /**
    * Delete a record by ID
    */
   async delete(collection: string, id: string): Promise<boolean> {
-    const records = this.readCollection<Record<string, unknown>>(collection);
-    const filtered = records.filter((r) => r.id !== id);
-    if (filtered.length === records.length) return false;
-    this.writeCollection(collection, filtered);
-    return true;
+    return this.withLock(collection, () => {
+      const records = this.readCollection<Record<string, unknown>>(collection);
+      const filtered = records.filter((r) => r.id !== id);
+      if (filtered.length === records.length) return false;
+      this.writeCollection(collection, filtered);
+      return true;
+    });
   }
 
   /**

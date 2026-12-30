@@ -89,6 +89,66 @@ jobs:
       - name: Dependency audit (no unused deps)
         run: npx depcheck --ignores="@types/*" --json | node -e "const d=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const unused=d.dependencies||[]; if(unused.length){console.error('Unused dependencies:',unused);process.exit(1)}"
 
+  # GIT-136: customers run gitmem on Windows, so a release needs this job too.
+  # It covers what they use: the server, the CLI from a fresh install, and the
+  # hooks in Git Bash, which is where Claude Code runs them. Every step runs
+  # even when an earlier one failed, so one run shows all there is to fix.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build
+        run: npm run build
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: The built server answers over stdio
+        if: ${{ !cancelled() }}
+        env:
+          GITMEM_TIER: free
+        run: npx vitest run --config vitest.smoke.config.ts tests/smoke/smoke-free.test.ts
+
+      - name: Fresh install, CLI, sessions and hooks end to end (free tier)
+        if: ${{ !cancelled() }}
+        run: >-
+          npx vitest run --config vitest.e2e.config.ts
+          tests/e2e/cli-fresh-install.test.ts
+          tests/e2e/free-tier.test.ts
+          tests/e2e/git-67-fail-open.test.ts
+          tests/e2e/git-89-session-identity.test.ts
+          tests/e2e/git-115-fresh-install.test.ts
+          tests/e2e/git-120-hooks-merge.test.ts
+          tests/e2e/git-137-one-call-close.test.ts
+          tests/e2e/git-138-hook-state.test.ts
+          tests/e2e/git-139-stranded-store.test.ts
+          tests/e2e/od-684-less-noise.test.ts
+
+      # Git for Windows brings no jq, so most users have none; this machine does.
+      - name: Hook tests in Git Bash
+        if: ${{ !cancelled() }}
+        shell: bash
+        timeout-minutes: 10
+        run: bash hooks/tests/test-hooks.sh
+
+      - name: Hook tests in Git Bash without jq
+        if: ${{ !cancelled() }}
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          while J=$(command -v jq); do mv "$(cygpath -u "$J")"* "$RUNNER_TEMP/"; hash -r; done
+          bash hooks/tests/test-hooks.sh
+
   # GIT-83 / GIT-112: the hook suite on a runner WITHOUT jq (or ps). The hooks
   # fall back to node and bash builtins there; on 1.10.0 that fallback left
   # Stop enforcement inactive and nothing noticed, because every runner and
@@ -224,12 +284,66 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # GIT-136: Pro as Windows customers run it, on the same venue. It follows the
+  # gate, which leaves the venue on the current setup.sql and usable by one run
+  # at a time. The schema itself does not depend on the client's system.
+  venue-windows:
+    needs: venue-gate
+    runs-on: windows-latest
+    timeout-minutes: 20
+    concurrency:
+      group: gitmem-venue
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      VENUE_REF: ${{ secrets.VENUE_REF }}
+      VENUE_SUPABASE_URL: ${{ secrets.VENUE_SUPABASE_URL }}
+      VENUE_SERVICE_ROLE_KEY: ${{ secrets.VENUE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci --legacy-peer-deps
+      - run: npm run build
+
+      - name: Venue configured
+        run: |
+          for v in VENUE_REF VENUE_SUPABASE_URL VENUE_SERVICE_ROLE_KEY; do
+            [ -n "${!v}" ] || { echo "::error::missing secret: $v"; exit 1; }
+          done
+          printf 'SUPABASE_URL=%s\nSUPABASE_SERVICE_ROLE_KEY=%s\nVENUE_REF=%s\n' \
+            "$VENUE_SUPABASE_URL" "$VENUE_SERVICE_ROLE_KEY" "$VENUE_REF" > "$RUNNER_TEMP/venue.env"
+          echo "VENUE_ENV=$RUNNER_TEMP/venue.env" >> "$GITHUB_ENV"
+          echo "RUNS=$RUNNER_TEMP/venue-runs" >> "$GITHUB_ENV"
+
+      - name: Driver on Windows — flow
+        run: node tests/e2e/blank-supabase.mjs flow --label windows-flow --out "$RUNS"
+
+      - name: Driver on Windows — projects
+        run: node tests/e2e/blank-supabase.mjs projects --label windows-projects --out "$RUNS"
+
+      - name: Driver reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venue-windows-${{ github.run_id }}
+          # As above: no bodies, no headers.
+          path: ${{ runner.temp }}/venue-runs
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Publishes with npm trusted publishing: npm swaps this job's GitHub identity
   # for a short-lived token, so no npm token is stored in this repository.
   # npmjs.com trusts gitmem-dev/gitmem + the filename ci.yml, so renaming this
   # file breaks publishing until the trusted publisher is recreated there.
   publish:
-    needs: [build, hooks-without-jq, hooks-macos, venue-gate]
+    needs: [build, hooks-without-jq, hooks-macos, windows, venue-gate, venue-windows]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:

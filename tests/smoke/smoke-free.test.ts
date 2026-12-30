@@ -44,7 +44,7 @@ describe("Smoke: Free Tier", () => {
       return createMcpClient({
         ...createTierEnv("free"),
         GITMEM_DIR: TEST_DIR,
-        HOME: TEST_DIR,
+        HOME: TEST_DIR, USERPROFILE: TEST_DIR,
       });
     });
     mcp = result;

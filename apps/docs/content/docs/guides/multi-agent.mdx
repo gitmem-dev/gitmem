@@ -58,4 +58,4 @@ Severity levels:
 1. **Always `prepare_context` before spawning** — The 2-3 second cost prevents agents from repeating known mistakes
 2. **Always `absorb_observations` after return** — Don't lose sub-agent findings
 3. **Use `compact` format for most agents** — `gate` for simple tasks, `full` for complex reviews
-4. **Scope by project** — Use project namespaces to keep memories relevant
+4. **Scope by project** — Set `GITMEM_PROJECT` in the environment that starts your agent. Sub-agents and containers inherit it, so their records land in the same project

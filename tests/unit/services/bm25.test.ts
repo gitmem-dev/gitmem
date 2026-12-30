@@ -3,6 +3,22 @@ import { bm25Search, tokenize, type BM25Document } from "../../../src/services/b
 
 describe("bm25", () => {
   describe("tokenize", () => {
+    it("keeps letters of every script, and splits text without spaces into pairs", () => {
+      expect(tokenize("Café, naïve!")).toEqual(["café", "naïve"]);
+      expect(tokenize("cafe\u0301")).toEqual(["café"]);
+      expect(tokenize("Диск заполнен.")).toEqual(["диск", "заполнен"]);
+      expect(tokenize("東京都のAPIサーバー")).toEqual(["東京", "京都", "都の", "api", "サー", "ーバ", "バー"]);
+    });
+
+    it("finds a record in the language it was written in", () => {
+      const docs = [
+        { id: "a", fields: [{ text: "Очередь теряет задания", boost: 1 }] },
+        { id: "b", fields: [{ text: "ディスクが一杯になる", boost: 1 }] },
+      ];
+      expect(bm25Search("очередь", docs, 5).map((r) => r.id)).toEqual(["a"]);
+      expect(bm25Search("ディスク", docs, 5).map((r) => r.id)).toEqual(["b"]);
+    });
+
     it("lowercases and stems tokens", () => {
       const tokens = tokenize("Deploying applications");
       // "deploying" → "deploy" (ying strip), "applications" → "applicat" (ion strip after s strip)
@@ -18,7 +34,7 @@ describe("bm25", () => {
     });
 
     it("filters single-char tokens", () => {
-      const tokens = tokenize("I am a test");
+      const tokens = tokenize("I am a test"); // "I" and "a" go
       expect(tokens).toEqual(["am", "test"]);
     });
   });

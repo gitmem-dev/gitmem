@@ -85,6 +85,8 @@ retire_record(id: "1a2b3c4d", evidence: "fixed in PR #42")
 
 Retired records leave `recall` and session start. `search` still finds them, marked with what replaced them or the evidence. Nothing is deleted, and `reopen_record` brings one back.
 
+**Finding what to retire:** `compaction_suggestions` lists records that say nearly the same thing and, on Pro, scars that agents called fixed or wrong. It changes nothing. You choose, and one `retire_record` call can retire several at once and be undone as one.
+
 **Manual archiving:** The `archive_learning` tool removes a SCAR from recall and search while preserving it for audit:
 
 ```

@@ -12,10 +12,18 @@
 
 import * as fs from "fs";
 import * as os from "os";
+import { isWindowsBusyError, retryWhileBusySync } from "./windows-files.js";
 
 const STALE_THRESHOLD_MS = 30_000; // 30 seconds — critical section takes <10ms
+// A lock file is empty for an instant between being created and being filled in,
+// so one that cannot be read is only given up on when it stays that way.
+const UNREADABLE_THRESHOLD_MS = 2_000;
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_RETRY_MS = 25;
+// GIT-136: on Windows, creating a lock file whose previous holder is still
+// deleting it fails with EPERM, not EEXIST. That passes quickly; a folder
+// nobody may write to gives the same code and must still be reported.
+const WINDOWS_BUSY_LIMIT_MS = 1_000;
 
 interface LockContents {
   pid: number;
@@ -43,8 +51,39 @@ function isLockStale(lockPath: string): boolean {
     const age = Date.now() - new Date(contents.acquired_at).getTime();
     return age > STALE_THRESHOLD_MS;
   } catch {
-    // Can't read/parse lock — treat as stale so we can recover
-    return true;
+    return ageOf(lockPath) > UNREADABLE_THRESHOLD_MS;
+  }
+}
+
+/** Milliseconds since the file was written. 0 when it is gone: there is nothing to break. */
+function ageOf(file: string): number {
+  try {
+    return Date.now() - fs.statSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Remove a stale lock, one process at a time. Two that both found it stale
+ * would otherwise each remove "it", the second one the lock the first had just
+ * taken.
+ */
+function breakStaleLock(lockPath: string): void {
+  const breaker = `${lockPath}.break`;
+  try {
+    fs.closeSync(fs.openSync(breaker, "wx"));
+  } catch {
+    // Another process is at it, or died there.
+    if (ageOf(breaker) > UNREADABLE_THRESHOLD_MS) fs.rmSync(breaker, { force: true });
+    return;
+  }
+  try {
+    if (isLockStale(lockPath)) fs.unlinkSync(lockPath);
+  } catch {
+    // Released in the meantime.
+  } finally {
+    fs.rmSync(breaker, { force: true });
   }
 }
 
@@ -61,7 +100,8 @@ export function acquireLockSync(
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
   retryMs: number = DEFAULT_RETRY_MS
 ): void {
-  const deadline = Date.now() + timeoutMs;
+  const started = Date.now();
+  const deadline = started + timeoutMs;
 
   while (true) {
     try {
@@ -77,6 +117,10 @@ export function acquireLockSync(
       return;
     } catch (err: unknown) {
       const error = err as NodeJS.ErrnoException;
+      if (isWindowsBusyError(error) && Date.now() - started < Math.min(timeoutMs, WINDOWS_BUSY_LIMIT_MS)) {
+        sleepSync(retryMs);
+        continue;
+      }
       if (error.code !== "EEXIST") {
         throw new Error(`[file-lock] Failed to create lock file ${lockPath}: ${error.message}`);
       }
@@ -94,15 +138,7 @@ export function acquireLockSync(
       }
 
       // Lock file exists — check if stale
-      if (isLockStale(lockPath)) {
-        try {
-          fs.unlinkSync(lockPath);
-          // Loop back to retry immediately after breaking stale lock
-          continue;
-        } catch {
-          // Another process may have broken it first — retry
-        }
-      }
+      if (isLockStale(lockPath)) breakStaleLock(lockPath);
 
       // Check timeout
       if (Date.now() >= deadline) {
@@ -129,7 +165,8 @@ export function acquireLockSync(
  */
 export function releaseLockSync(lockPath: string): void {
   try {
-    fs.unlinkSync(lockPath);
+    // GIT-136: a lock left behind holds every other process off for 30 s.
+    retryWhileBusySync(() => fs.unlinkSync(lockPath));
   } catch (err: unknown) {
     const error = err as NodeJS.ErrnoException;
     if (error.code !== "ENOENT") {

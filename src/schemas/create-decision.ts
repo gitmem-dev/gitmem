@@ -20,6 +20,11 @@ export const CreateDecisionParamsSchema = z.object({
   project: ProjectSchema.optional(),
   /** GIT-147: ids of the records this one replaces. They are retired once it is saved. */
   supersedes: z.array(z.string().min(1)).max(50).optional(),
+  /** GIT-147: decisions this one changes in part. They stay in force, with the change shown beside them. */
+  amends: z
+    .array(z.object({ id: z.string().min(1), what_changed: z.string().trim().min(1, "say what changed").max(500) }))
+    .max(20)
+    .optional(),
 });
 
 export type CreateDecisionParams = z.infer<typeof CreateDecisionParamsSchema>;
@@ -38,6 +43,6 @@ export function validateCreateDecisionParams(params: unknown): {
     return { success: true, data: result.data };
   }
 
-  const errors = result.error.errors.map((e) => `${e.path.join(".")}: ${e.message}`);
+  const errors = result.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`);
   return { success: false, error: errors.join("; ") };
 }

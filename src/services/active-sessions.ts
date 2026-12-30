@@ -19,6 +19,7 @@ import { ActiveSessionsRegistrySchema } from "../schemas/active-sessions.js";
 import type { ActiveSessionEntry, ActiveSessionsRegistry, AgentIdentity } from "../types/index.js";
 import { withLockSync } from "./file-lock.js";
 import { canAdoptSession } from "./process-identity.js";
+import { replaceFileSync } from "./windows-files.js";
 
 const REGISTRY_FILENAME = "active-sessions.json";
 const LOCK_FILENAME = "active-sessions.lock";
@@ -36,13 +37,8 @@ function atomicWriteFileSync(filePath: string, data: string): void {
   const tmpPath = path.join(dir, `.active-sessions.${process.pid}.tmp`);
   try {
     fs.writeFileSync(tmpPath, data, "utf-8");
-    fs.renameSync(tmpPath, filePath);
+    replaceFileSync(tmpPath, filePath);
   } catch (renameErr) {
-    try {
-      fs.unlinkSync(tmpPath);
-    } catch {
-      /* ignore cleanup failure */
-    }
     console.warn("[active-sessions] Atomic rename failed, falling back to direct write:", renameErr);
     fs.writeFileSync(filePath, data, "utf-8");
   }

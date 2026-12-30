@@ -86,6 +86,8 @@ describe("stale lock detection", () => {
   it("breaks unreadable lock file (corrupt) and acquires", () => {
     const lp = lockPath();
     fs.writeFileSync(lp, "not json at all");
+    const old = new Date(Date.now() - 5_000);
+    fs.utimesSync(lp, old, old);
 
     acquireLockSync(lp, 1000);
 
@@ -93,6 +95,27 @@ describe("stale lock detection", () => {
     expect(contents.pid).toBe(process.pid);
 
     releaseLockSync(lp);
+  });
+
+  // GIT-140: a lock file is empty for an instant while its owner takes it.
+  it("does not break a lock that is still empty because it was just created", () => {
+    const lp = lockPath();
+    fs.writeFileSync(lp, "");
+    expect(() => acquireLockSync(lp, 100, 10)).toThrow(/Timeout after 100ms/);
+    expect(fs.existsSync(lp)).toBe(true);
+  });
+
+  it("leaves breaking a stale lock to one process, and does not wait for one that died doing it", () => {
+    const lp = lockPath();
+    fs.writeFileSync(lp, JSON.stringify({ pid: 1, hostname: "gone", acquired_at: new Date(0).toISOString() }));
+    fs.writeFileSync(`${lp}.break`, "");
+    expect(() => acquireLockSync(lp, 100, 10)).toThrow(/Timeout after 100ms/);
+
+    const old = new Date(Date.now() - 5_000);
+    fs.utimesSync(`${lp}.break`, old, old);
+    acquireLockSync(lp, 1000, 10);
+    releaseLockSync(lp);
+    expect(fs.readdirSync(tmpDir)).toEqual([]);
   });
 });
 

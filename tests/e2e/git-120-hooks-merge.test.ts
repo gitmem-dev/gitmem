@@ -24,7 +24,7 @@ async function gitmem(args: string[], cwd: string, home: string) {
     const { stdout, stderr } = await execFile("node", [GITMEM_BIN, ...args], {
       cwd,
       // uninstall-hooks clears hook state from /tmp: not from the real one (GIT-138).
-      env: { ...process.env, HOME: home, GITMEM_LEGACY_STATE_PARENT: join(home, "legacy-tmp"), GITMEM_DIR: "", GITMEM_HOME: "", NO_COLOR: "1", SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", GITMEM_TIER: "free" },
+      env: { ...process.env, HOME: home, USERPROFILE: home, GITMEM_LEGACY_STATE_PARENT: join(home, "legacy-tmp"), GITMEM_DIR: "", GITMEM_HOME: "", NO_COLOR: "1", SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", GITMEM_TIER: "free" },
       timeout: 30_000,
     });
     return { stdout, stderr, code: 0 };

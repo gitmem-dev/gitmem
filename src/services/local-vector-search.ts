@@ -45,6 +45,14 @@ interface IndexedScar {
 }
 
 /**
+ * How far a scar has faded from being dismissed, 1 for not at all. A critical
+ * scar never fades (GIT-147): being rarely needed is no reason to miss it once.
+ */
+function fading(scar: ScarRecord): number {
+  return scar.severity === "critical" ? 1.0 : scar.decay_multiplier ?? 1.0;
+}
+
+/**
  * Compute cosine similarity between two vectors
  * Assumes vectors are already normalized (dot product = cosine similarity)
  */
@@ -217,6 +225,11 @@ export class LocalVectorSearch {
     return this.scars.map((s) => s.scar.id);
   }
 
+  /** Unit-length embeddings by id, for comparing records with each other (GIT-147). */
+  getVectors(): Map<string, number[]> {
+    return new Map(this.scars.map((s) => [s.scar.id, s.embedding]));
+  }
+
   /**
    * Search for scars similar to the query
    *
@@ -240,7 +253,7 @@ export class LocalVectorSearch {
     const scored = candidates.map((indexed) => ({
       scar: indexed.scar,
       similarity: cosineSimilarity(queryEmbedding, indexed.embedding)
-        * (indexed.scar.decay_multiplier ?? 1.0),
+        * fading(indexed.scar),
     }));
 
     // Sort by similarity (descending) and take top k
@@ -260,7 +273,7 @@ export class LocalVectorSearch {
       why_this_matters: scar.why_this_matters,
       action_protocol: scar.action_protocol,
       self_check_criteria: scar.self_check_criteria,
-      decay_multiplier: scar.decay_multiplier,
+      decay_multiplier: fading(scar),
     }));
 
     const elapsed = Date.now() - startTime;

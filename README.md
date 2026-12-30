@@ -125,6 +125,8 @@ Add this to your MCP client's config file:
 | `npx gitmem-mcp init --client <name>` | Setup for specific client (`claude`, `cursor`, `vscode`, `windsurf`, `generic`) |
 | `npx gitmem-mcp init --yes` | Non-interactive setup |
 | `npx gitmem-mcp init --dry-run` | Preview changes |
+| `npx gitmem-mcp init --project <name>` | Name this repo's project (or set `GITMEM_PROJECT`) |
+| `npx gitmem-mcp migrate-project --from <a> --to <b>` | Move records to another project (`--dry-run` to preview, `--undo` to take back) |
 | `npx gitmem-mcp activate <key>` | Activate Pro tier (auto-applies schema) |
 | `npx gitmem-mcp deactivate` | Remove Pro credentials, free device slot |
 | `npx gitmem-mcp setup` | Output schema SQL (for manual Supabase setup) |
@@ -155,6 +157,8 @@ npx gitmem-mcp activate <your-license-key>
 ```
 
 The activate command creates all tables, views, RPC functions, and indexes automatically. No manual SQL needed.
+
+Each key can also come from a file: add `_FILE` to its name and give the path.
 
 See **[docs/pro-setup-guide.md](docs/pro-setup-guide.md)** for the full guide.
 

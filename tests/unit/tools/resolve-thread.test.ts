@@ -67,7 +67,8 @@ vi.mock("../../../src/services/thread-manager.js", async (importOriginal) => {
   };
 });
 
-import { getThreads } from "../../../src/services/session-state.js";
+import { getProject, getThreads } from "../../../src/services/session-state.js";
+import { writeTriplesForThreadResolution } from "../../../src/services/triple-writer.js";
 import {
   resolveThreadInSupabase,
   getThreadOwnership,
@@ -105,6 +106,16 @@ describe("resolve_thread — duplicate cascade", () => {
     expect(result.also_resolved![0].id).toBe("t-aaa11111");
     expect(result.also_resolved![0].status).toBe("resolved");
     expect(result.also_resolved![0].resolution_note).toContain("t-bbb22222");
+  });
+
+  it("records both resolutions under the session's project, not 'default' (GIT-144)", async () => {
+    vi.mocked(getProject).mockReturnValueOnce("acme");
+    mockThreads.push(
+      { id: "t-aaa11111", text: "Original", status: "open", created_at: "2026-01-01T00:00:00Z" },
+      { id: "t-bbb22222", text: "Duplicate", status: "open", created_at: "2026-01-02T00:00:00Z" },
+    );
+    await resolveThread({ thread_id: "t-bbb22222", resolution_note: "Duplicate of t-aaa11111" });
+    expect(vi.mocked(writeTriplesForThreadResolution).mock.calls.map(([c]) => c.project)).toEqual(["acme", "acme"]);
   });
 
   it("syncs cascaded resolution to Supabase", async () => {

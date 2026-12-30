@@ -13,15 +13,15 @@
 
 import { directQuery } from "../services/supabase-client.js";
 import { hasSupabase } from "../services/tier.js";
-import { getProject } from "../services/session-state.js";
 import {
   Timer,
   recordMetrics,
   buildPerformanceData,
 } from "../services/metrics.js";
 import { wrapDisplay } from "../services/display-protocol.js";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import type { Project, PerformanceData } from "../types/index.js";
+import { resolveProject } from "../services/project.js";
 
 // --- Types ---
 
@@ -202,7 +202,7 @@ async function connectedTo(
   params: GraphTraverseParams,
   timer: Timer
 ): Promise<GraphTraverseResult> {
-  const project = params.project || getProject() || "default";
+  const project = resolveProject(params.project);
   const limit = params.limit || 50;
   const { pattern, type } = normalizeNode(params.node!);
 
@@ -245,7 +245,7 @@ async function producedBy(
   params: GraphTraverseParams,
   timer: Timer
 ): Promise<GraphTraverseResult> {
-  const project = params.project || getProject() || "default";
+  const project = resolveProject(params.project);
   const limit = params.limit || 100;
   const { pattern } = normalizeNode(params.node!);
 
@@ -310,7 +310,7 @@ async function provenance(
   params: GraphTraverseParams,
   timer: Timer
 ): Promise<GraphTraverseResult> {
-  const project = params.project || getProject() || "default";
+  const project = resolveProject(params.project);
   const maxDepth = params.depth || 3;
 
   // Fetch all triples and traverse in memory
@@ -398,7 +398,7 @@ async function stats(
   params: GraphTraverseParams,
   timer: Timer
 ): Promise<GraphTraverseResult> {
-  const project = params.project || getProject() || "default";
+  const project = resolveProject(params.project);
 
   const allTriples = await fetchAllTriples(project);
   const latencyMs = timer.stop();

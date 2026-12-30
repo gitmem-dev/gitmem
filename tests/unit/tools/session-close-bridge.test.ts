@@ -285,6 +285,19 @@ describe("session_close auto-bridge", () => {
       expect(scars[0].reference_type).toBe("explicit");
     });
 
+    it("keeps why a scar did not apply when the reflection only says OBEYED", async () => {
+      const close = async (decision: "N_A" | "APPLYING") => {
+        vi.mocked(recordScarUsageBatch).mockClear();
+        vi.mocked(getSurfacedScars).mockReturnValue([makeSurfacedScar(SCAR_ID_1, "Trace")]);
+        vi.mocked(getConfirmations).mockReturnValue([makeConfirmation(SCAR_ID_1, "Trace", decision)]);
+        vi.mocked(getReflections).mockReturnValue([makeReflection(SCAR_ID_1, "OBEYED")]);
+        await sessionClose({ session_id: VALID_UUID, close_type: "standard", closing_reflection: standardReflection() });
+        return getBatchedScars()[0].reference_context;
+      };
+      expect(await close("N_A")).toMatch(/^Trace \(N_A\): Substantive evidence/);
+      expect(await close("APPLYING")).toMatch(/^Trace \(OBEYED\): Substantive reflection/);
+    });
+
     it("N_A confirmation → execution_successful: true (not undefined)", async () => {
       vi.mocked(getSurfacedScars).mockReturnValue([
         makeSurfacedScar(SCAR_ID_2, "Done != Deployed"),
@@ -303,6 +316,8 @@ describe("session_close auto-bridge", () => {
       const scars = getBatchedScars();
       expect(scars.length).toBe(1);
       expect(scars[0].execution_successful).toBe(true); // N_A → true, NOT undefined
+      // compaction_suggestions reads the agent's words back from here (GIT-147)
+      expect(scars[0].reference_context).toMatch(/^Done != Deployed \(N_A\): Substantive evidence text/);
     });
 
     it("REFUTED confirmation → execution_successful: undefined", async () => {
@@ -368,7 +383,7 @@ describe("session_close auto-bridge", () => {
       expect(result.success).toBe(true);
       const scars = getBatchedScars();
       expect(scars[0].execution_successful).toBe(false);
-      expect(scars[0].reference_context).toContain("REFUTED");
+      expect(scars[0].reference_context).toMatch(/\(REFUTED\): Substantive reflection evidence/);
     });
   });
 

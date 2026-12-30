@@ -20,7 +20,6 @@ import { recallExcludedTypes, recallExcludesStarters } from "../services/config.
 import { isStarterLearning } from "../services/gitmem-dir.js";
 import { getLocalFileStorage } from "../services/local-file-storage.js";
 import { hasSupabase, hasVariants, hasMetrics, hasProInsights, getTableName } from "../services/tier.js";
-import { getProject } from "../services/session-state.js";
 import { getStorage } from "../services/storage.js";
 import {
   Timer,
@@ -38,11 +37,12 @@ import {
 import { addSurfacedScars, getCurrentSession, setRecallCalled, setRecallFailure, clearRecallFailure } from "../services/session-state.js";
 import { resolveCallerSessionId } from "../services/scar-ownership.js";
 import { getAgentIdentity } from "../services/agent-detection.js";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { wrapDisplay, productLine, SEV, boldText, dimText, ANSI, CITATION_LINE } from "../services/display-protocol.js";
 import { formatNudgeHeader } from "../services/nudge-variants.js";
 import { fetchDismissalCounts, type DismissalCounts } from "../services/behavioral-decay.js";
 import type { Project, RelevantScar, PerformanceData, PerformanceBreakdown, SurfacedScar } from "../types/index.js";
+import { resolveProject } from "../services/project.js";
 
 /**
  * Confidence cutoff for scar rendering.
@@ -433,7 +433,7 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
     return {
       activated: false,
       plan: plan || "",
-      project: params.project || getProject() as Project || "default",
+      project: resolveProject(params.project),
       match_count: params.match_count || 3,
       scars: [],
       performance_ms: latencyMs,
@@ -442,7 +442,7 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
       performance: buildPerformanceData("recall", latencyMs, 0),
     };
   }
-  const project: Project = params.project || getProject() as Project || "default";
+  const project: Project = resolveProject(params.project);
   const matchCount = params.match_count || 3;
   const issueId = params.issue_id; // For variant assignment
   const excludeTypes = recallExcludedTypes(params.include_wins);

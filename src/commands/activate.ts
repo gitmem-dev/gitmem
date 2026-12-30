@@ -8,8 +8,12 @@
  * gitmem reads GITMEM_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and
  * OPENROUTER_API_KEY from the environment, so a secret manager can supply them.
  *
+ * A credential read from the file a <NAME>_FILE variable names is never written to
+ * config.json, with or without the option. An unusable one stops the command.
+ *
  * Credential resolution (priority order):
- *   1. Environment variables (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OPENROUTER_API_KEY)
+ *   1. Environment variables (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OPENROUTER_API_KEY),
+ *      each also as <NAME>_FILE
  *   2. Existing values in .gitmem/config.json (re-activation)
  *   3. Interactive prompt (TTY only)
  *
@@ -27,7 +31,8 @@ import * as path from "path";
 import * as readline from "readline";
 import { fileURLToPath } from "url";
 import { getGitmemDir, getInstallId } from "../services/gitmem-dir.js";
-import { validateLicense, clearLicenseCache } from "../services/license.js";
+import { validateLicense, clearLicenseCache, findSecretInEnv, unusableSecretFiles } from "../services/license.js";
+import type { SecretName } from "../services/license.js";
 import { writePrivateFileSync, wasReadableByOthers } from "../services/private-file.js";
 import { hasLocalData, hasPreMigrationData, migrateLocalToSupabase, reimportFromBackups, archiveLocalData } from "./migrate-local.js";
 
@@ -46,24 +51,30 @@ function ask(rl: readline.Interface, question: string): Promise<string> {
 
 /**
  * Resolve a credential value using the priority chain:
- *   1. Environment variable
+ *   1. Environment variable, or the file its _FILE variable names
  *   2. Existing config value
  *   3. Interactive prompt (if TTY available)
  *
  * Returns the resolved value or empty string.
  */
 async function resolveCredential(opts: {
-  envVar: string;
+  envVar: SecretName | "DATABASE_URL";
   configValue: string | undefined;
   promptLabel: string;
   required: boolean;
   rl: readline.Interface | null;
   existingHint?: string;
-}): Promise<{ value: string; source: "env" | "config" | "prompt" | "none" }> {
-  // 1. Environment variable
-  const envValue = process.env[opts.envVar];
-  if (envValue) {
-    return { value: envValue, source: "env" };
+}): Promise<{ value: string; source: "env" | "file" | "config" | "prompt" | "none" }> {
+  // 1. Environment variable or its _FILE
+  if (opts.envVar === "DATABASE_URL") {
+    const envValue = process.env.DATABASE_URL;
+    if (envValue) return { value: envValue, source: "env" };
+  } else {
+    const found = findSecretInEnv(opts.envVar);
+    // activate has never taken the older name SUPABASE_KEY, and would save it.
+    if (found.source === "file" || (found.source === "env" && found.variable === opts.envVar)) {
+      return { value: found.value, source: found.source };
+    }
   }
 
   // 2. Existing config value
@@ -281,8 +292,19 @@ export async function main(args: string[]): Promise<void> {
     config.install_id = installId;
   }
 
+  // Going on would test or save a credential from another source. Nothing has been
+  // sent or written yet, so the device is not registered either.
+  const unusable = unusableSecretFiles().filter((name) => name !== "OPENAI_API_KEY_FILE");
+  if (unusable.length > 0) {
+    console.error(`Error: ${unusable.join(", ")} is set but not usable (see the warning above). Fix the file or unset the variable.`);
+    console.error("Nothing was changed.");
+    process.exit(1);
+  }
+
   // Step 1: Get license key (arg → env → prompt)
-  let apiKey = positionalArgs[0] || process.env.GITMEM_API_KEY || (config.api_key as string) || "";
+  const envLicense = findSecretInEnv("GITMEM_API_KEY");
+  const licenseFromFile = !positionalArgs[0] && envLicense.source === "file";
+  let apiKey = positionalArgs[0] || envLicense.value || (config.api_key as string) || "";
 
   if (!apiKey) {
     if (!process.stdin.isTTY) {
@@ -389,7 +411,8 @@ export async function main(args: string[]): Promise<void> {
           process.exit(1);
         } else {
           // Non-interactive: warn but save credentials anyway
-          console.log("  ⚠ Could not connect to Supabase (credentials saved anyway).");
+          const saved = !noSaveKeys && supabaseKeyResult.source !== "file";
+          console.log(`  ⚠ Could not connect to Supabase${saved ? " (credentials saved anyway)" : ""}.`);
           console.log("    Verify your SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are correct.");
         }
       } else {
@@ -520,8 +543,8 @@ export async function main(args: string[]): Promise<void> {
   const openrouterKey = openrouterResult.value;
 
   if (openrouterKey) {
-    if (openrouterResult.source === "env") {
-      console.log("  ✓ OpenRouter configured (from env)");
+    if (openrouterResult.source === "env" || openrouterResult.source === "file") {
+      console.log(`  ✓ OpenRouter configured (from ${openrouterResult.source})`);
     } else if (openrouterResult.source === "config") {
       // Silent — already configured
     } else {
@@ -536,12 +559,17 @@ export async function main(args: string[]): Promise<void> {
   // Step 6: Write config (preserves existing fields like project, install_id, feedback_enabled)
   // With --no-save-keys none of the credentials is written (values already in the
   // file are left as they are); gitmem reads them from the environment at run time.
-  if (!noSaveKeys) {
-    config.api_key = apiKey;
-    if (supabaseUrl) config.supabase_url = supabaseUrl;
-    if (supabaseKey) config.supabase_key = supabaseKey;
-    if (openrouterKey) config.openrouter_key = openrouterKey;
-  }
+  // The same goes for each one that came from a file: whoever set that up chose
+  // where the secret lives, and a copy would go stale when the file is rotated.
+  const fromFile: Array<{ field: string; variable: SecretName }> = [];
+  const save = (field: string, variable: SecretName, value: string, isFromFile: boolean): void => {
+    if (isFromFile) fromFile.push({ field, variable });
+    else if (value && !noSaveKeys) config[field] = value;
+  };
+  save("api_key", "GITMEM_API_KEY", apiKey, licenseFromFile);
+  save("supabase_url", "SUPABASE_URL", supabaseUrl, supabaseUrlResult.source === "file");
+  save("supabase_key", "SUPABASE_SERVICE_ROLE_KEY", supabaseKey, supabaseKeyResult.source === "file");
+  save("openrouter_key", "OPENROUTER_API_KEY", openrouterKey, openrouterResult.source === "file");
 
   if (!fs.existsSync(gitmemDir)) {
     fs.mkdirSync(gitmemDir, { recursive: true });
@@ -555,12 +583,19 @@ export async function main(args: string[]): Promise<void> {
     console.log(`  ✓ Restricted ${configPath} to your user account (was ${was})`);
   }
   if (noSaveKeys) {
-    console.log("  ✓ Credentials not saved (--no-save-keys). gitmem reads GITMEM_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and OPENROUTER_API_KEY from the environment.");
+    console.log("  ✓ Credentials not saved (--no-save-keys). gitmem reads GITMEM_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and OPENROUTER_API_KEY (or their _FILE variables) from the environment.");
     // --no-save-keys writes nothing, but it leaves what an earlier activate saved.
     // deactivate --keys-only removes it and keeps the device registered.
     const stillSaved = ["api_key", "supabase_url", "supabase_key", "openrouter_key", "database_url"].filter((k) => config[k]);
     if (stillSaved.length > 0) {
       console.log(`  ⚠ ${stillSaved.join(", ")} from an earlier activate ${stillSaved.length === 1 ? "is" : "are"} still in ${configPath}. Run: npx gitmem-mcp deactivate --keys-only to remove ${stillSaved.length === 1 ? "it" : "them"} (this device stays registered).`);
+    }
+  } else if (fromFile.length > 0) {
+    const names = fromFile.map(({ variable }) => findSecretInEnv(variable).variable).join(", ");
+    console.log(`  ✓ Not saved, because they come from a file: ${names}. Keep these variables set for every process that runs gitmem.`);
+    const stale = fromFile.map(({ field }) => field).filter((field) => config[field]);
+    if (stale.length > 0) {
+      console.log(`  ⚠ ${stale.join(", ")} from an earlier activate ${stale.length === 1 ? "is" : "are"} still in ${configPath}, unused while the file is set. Remove by hand, or run npx gitmem-mcp deactivate --keys-only to remove every saved key.`);
     }
   }
 

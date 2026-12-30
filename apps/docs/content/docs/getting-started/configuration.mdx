@@ -4,6 +4,7 @@ description: Configure GitMem with environment variables and config files.
 ---
 
 import { SignupForm } from '@/components/signup-form'
+import { Callout } from 'fumadocs-ui/components/callout'
 
 # Configuration
 
@@ -14,12 +15,62 @@ GitMem works out of the box with zero configuration on the free tier. For Pro ti
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `GITMEM_DIR` | `.gitmem/` | Override the storage directory location |
-| `GITMEM_DEFAULT_PROJECT` | `default` | Default project namespace for scoping |
+| `GITMEM_PROJECT` | none | The project to use when a call does not name one. See [Project Namespaces](#project-namespaces) |
 | `GITMEM_CACHE_TTL_MINUTES` | `15` | Pro only. Minutes between checks for learnings saved by other sessions, from 1 to 10080. A check that finds no change costs one small request |
 | `GITMEM_STALE_CHECK` | `true` | Pro only. Set to `false` to turn those checks off. A running server then sees other sessions' learnings only after a restart or a `gitmem-cache-flush` |
 | `GITMEM_RECALL_WINS` | `true` | Set to `false` to leave wins out of `recall`, and on Pro out of the context the prompt hook adds. `search` and `log` still show them, and `include_wins` on a `recall` call overrides this |
 | `GITMEM_RECALL_STARTERS` | `true` | Set to `false` to leave the general starter scars out of `recall` and automatic context. `search` still shows them unless you pass `include_starters: false` |
 | `GITMEM_QUIET` | off | Set to `1` for plain results: no color, no logo, and no instruction to repeat each result word for word. The content is the same. Your agent then decides what to show you, so it may sum up a result instead of printing it |
+
+### Credentials (Pro)
+
+| Variable | Purpose |
+|----------|---------|
+| `GITMEM_API_KEY` | License key |
+| `SUPABASE_URL` | Address of your Supabase project |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key. The older name `SUPABASE_KEY` still works |
+| `OPENROUTER_API_KEY` | OpenRouter key, for embeddings |
+| `OPENAI_API_KEY` | OpenAI key, for embeddings. Not saved by `activate` |
+
+Each of these can also come from a file, for example a Docker or Kubernetes secret. Add `_FILE` to the name and give the
+absolute path of a file that holds the value and nothing else:
+
+```bash
+export SUPABASE_SERVICE_ROLE_KEY_FILE="/run/secrets/supabase-key"
+```
+
+- GitMem uses the variable itself if it is set, then the file, then what `activate` saved. For the service role key, both
+  forms of the current name come before both forms of the older one.
+- If the file is missing, unreadable, empty or holds more than one value, the credential counts as not set. GitMem does
+  **not** use a saved or older key instead. One line in the server log names the variable and the reason, never the
+  contents, and `health` and `npx gitmem-mcp check` report it.
+- Files are read once, when GitMem starts. Restart your editor after changing one.
+- `activate` uses a value from a file but does not save it, so keep the variable set for every process that runs GitMem.
+
+### Embeddings (Pro)
+
+Semantic search needs an embedding provider. GitMem uses the first one it finds: OpenAI, then OpenRouter, then Ollama.
+`health` shows which one is in use, or why embeddings are off.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `GITMEM_EMBEDDING_PROVIDER` | `auto` | Set to `openai`, `openrouter` or `ollama` to choose the provider yourself |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Send OpenAI requests to another address, such as a gateway |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | The same for OpenRouter |
+| `OLLAMA_URL` | none | Address of an Ollama server. Setting it turns Ollama on when there is no OpenAI or OpenRouter key. With `GITMEM_EMBEDDING_PROVIDER=ollama` it defaults to `http://localhost:11434` |
+| `GITMEM_OLLAMA_MODEL` | `nomic-embed-text` | The Ollama model |
+| `GITMEM_EMBEDDING_DIM` | `768` | Ollama only. How many numbers the model returns per text. It has to match the model; it does not change what the model returns |
+
+The two base URLs are read from the environment only. One that is not a plain `http` or `https` URL, or that contains a
+username, password, query or fragment, turns that provider off. GitMem then never uses the public address or another
+provider instead.
+
+<Callout type="warn">
+**Do not mix embedding sizes in one store.** OpenAI and OpenRouter return 1536 numbers per text, and Ollama's default
+model returns 768. The Pro tables hold 1536, so the database refuses records embedded with a model of another size, and
+search cannot compare the two. Use Ollama on Pro only with a model that returns 1536, and set `GITMEM_EMBEDDING_DIM=1536`.
+Vectors from different models do not match each other either, even at the same size, so choose one before you start saving.
+</Callout>
 
 ## Storage
 
@@ -54,4 +105,48 @@ session_start({ project: "my-api" })
 recall({ plan: "add auth", project: "my-api" })
 ```
 
-Projects are free-form strings. Use them to separate concerns when working across multiple codebases or domains.
+Projects are free-form strings. Use them to separate concerns when working across multiple codebases or domains. A project is a tag on each record, not a separate store: `recall` and `search` look through all of them.
+
+### Which project a call uses
+
+The first of these that names one:
+
+1. the `project` argument of the call
+2. the project of the open session
+3. the `GITMEM_PROJECT` environment variable
+4. `.gitmem/config.json` in the folder the server runs in, or in a folder above it up to the repository root
+5. `config.json` in the memory store
+6. otherwise, `default`
+
+Name a repo's project with:
+
+```bash
+npx gitmem-mcp init --project my-api
+```
+
+Without `--project`, `init` takes the name that sessions in this folder already use, or else the folder's own name. It does not when the store already holds records in `default`, or on Pro, where it cannot tell: a new name would hide them.
+
+Set `GITMEM_PROJECT` where the `.gitmem` folder is not, such as in containers and git worktrees. Sub-agents inherit it. Set it in the environment that starts your editor or agent, so that the server and the session start hook both see it.
+
+When nothing names a project, `session_start` says so in one line, and what you save goes to `default` with the records of every other unnamed repo.
+
+### Move records to another project
+
+```bash
+# See what would move. Nothing is changed.
+npx gitmem-mcp migrate-project --from default --to my-api --dry-run
+
+# Move it
+npx gitmem-mcp migrate-project --from default --to my-api
+
+# Move only what mentions something
+npx gitmem-mcp migrate-project --from default --to my-api --match "code/my-api"
+```
+
+It moves learnings, decisions, sessions, threads, the links between them and indexed docs, on the free tier and on Pro. The command asks before it changes anything (`--yes` skips the question) and prints counts read back from the store.
+
+- `--match` looks in the text of each record, and for a session also in its transcript path. On the free tier, sessions started with this version or later also match by their working directory. A matching session takes its decisions and threads along. Learnings are not tied to a session, so they move only when their own text matches.
+- Each move prints an undo file. `npx gitmem-mcp migrate-project --undo <file>` puts the records back, except those moved to a third project since. The free tier also keeps a copy of the files in the same folder.
+- Threads have no project on the free tier. Every project shows them.
+- Sessions that are already open keep saving to the old project until they call `session_start` with the new one. Servers on other machines can show old lists for up to 10 minutes.
+- When only one of two linked records moves, the link still works. New links across projects are refused.

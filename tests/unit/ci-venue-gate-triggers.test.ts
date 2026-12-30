@@ -54,4 +54,8 @@ describe("ci.yml venue gate triggers (GIT-135)", () => {
     expect(ifLine(pub)).toBe("startsWith(github.ref, 'refs/tags/v')");
     expect(pub).toMatch(/needs: \[[^\]]*venue-gate[^\]]*\]/);
   });
+
+  it("publishes only when Windows passed, free and Pro (GIT-136)", () => {
+    expect(job("publish")).toMatch(/needs: \[[^\]]*\bwindows, venue-gate, venue-windows\]/);
+  });
 });

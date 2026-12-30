@@ -12,10 +12,10 @@
  * createSessionRecord is fire-and-forget.
  */
 
-import { getRetirements } from "../services/record-lifecycle.js";
+import { getAmendments, getRetirements, shortId } from "../services/record-lifecycle.js";
 import * as fs from "fs";
 import * as path from "path";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { detectAgent } from "../services/agent-detection.js";
 import * as supabase from "../services/supabase-client.js";
 // Scar search removed from start pipeline (loads on-demand via recall)
@@ -38,7 +38,8 @@ import { loadActiveThreadsFromSupabase, archiveDormantThreads } from "../service
 import { resolveThreadScope, computePanelOmission, formatOmissionLine } from "../services/thread-scope.js";
 import type { ThreadScopeCounts } from "../services/thread-scope.js";
 import type { ThreadDisplayInfo } from "../services/thread-supabase.js";
-import { setGitmemDir, getGitmemDir, getSessionPath, getConfigProject, findStrandedProjectRoots, describeGitmemRoot } from "../services/gitmem-dir.js";
+import { configuredProject, envProject } from "../services/project.js";
+import { setGitmemDir, getGitmemDir, getSessionPath, findStrandedProjectRoots, describeGitmemRoot } from "../services/gitmem-dir.js";
 import { registerSession, findSessionByHostPid, findResumableSessionOnDisk, pruneStale, migrateFromLegacy } from "../services/active-sessions.js";
 import { getWriterIdentity, getClientPid } from "../services/process-identity.js";
 import * as os from "os";
@@ -337,6 +338,20 @@ async function withoutRetired<T extends { id: string }>(decisions: T[]): Promise
   }
 }
 
+/** Put beside each decision what later ones changed in it (GIT-147). Without it the old text would read as current. */
+async function withAmendments(decisions: RecentDecision[]): Promise<RecentDecision[]> {
+  try {
+    const amendments = await getAmendments(decisions.map((d) => d.id));
+    return decisions.map((d) => {
+      const amended = amendments.get(d.id)?.map((a) => `${shortId(a.by)}: ${a.what_changed}`);
+      return amended ? { ...d, amended } : d;
+    });
+  } catch (error) {
+    console.error("[session_start] Could not check for amended decisions:", error instanceof Error ? error.message : error);
+    return decisions;
+  }
+}
+
 /**
  * Load recent decisions with caching
  *
@@ -371,12 +386,12 @@ async function loadRecentDecisions(
     const latency_ms = timer.stop();
     console.error(`[session_start] Loaded ${decisions.length} decisions, ${timeScoped.length} current from the last 5 days, cache_hit=${cache_hit}`);
 
-    const result = timeScoped.slice(0, limit).map((d) => ({
+    const result = await withAmendments(timeScoped.slice(0, limit).map((d) => ({
       id: d.id,
       title: d.title,
       decision: d.decision,
       date: formatDate(d.decision_date),
-    }));
+    })));
 
     return {
       decisions: result,
@@ -520,6 +535,12 @@ export async function markSessionSuperseded(oldSessionId: string, newSessionId: 
   }
 }
 
+/** How the project was chosen, where the display has something to say about it. */
+function projectOrigin(isResuming: boolean, explicit?: Project): Partial<SessionStartResult> {
+  if (isResuming) return explicit || envProject() ? {} : { project_from_resumed_session: true };
+  return !explicit && configuredProject().source === "none" ? { project_unnamed: true } : {};
+}
+
 /**
  * Free tier session_start — all-local, no Supabase
  */
@@ -576,14 +597,14 @@ async function sessionStartFree(
     const freeDecisionCutoff = new Date();
     freeDecisionCutoff.setDate(freeDecisionCutoff.getDate() - 5);
     const freeDecisionCutoffStr = freeDecisionCutoff.toISOString().split("T")[0];
-    decisions = (await withoutRetired(decisionRecords.filter((d) => d.decision_date >= freeDecisionCutoffStr)))
+    decisions = await withAmendments((await withoutRetired(decisionRecords.filter((d) => d.decision_date >= freeDecisionCutoffStr)))
       .slice(0, 3)
       .map((d) => ({
         id: d.id,
         title: d.title,
         decision: d.decision,
         date: formatDate(d.decision_date),
-      }));
+      })));
   } catch (error) {
     console.error("[session_start] Failed to load decisions:", error);
   }
@@ -604,6 +625,9 @@ async function sessionStartFree(
         open_threads: [],
         closing_reflection: null,
         close_compliance: null,
+        // GIT-140: lets `migrate-project --match` pick sessions by folder. Not
+        // sent to Pro, whose sessions table has no such column.
+        cwd: process.cwd(),
       });
     } catch (error) {
       console.error("[session_start] Failed to create session record:", error);
@@ -656,7 +680,7 @@ async function sessionStartFree(
     session_id: sessionId,
     agent,
     ...(isResuming && { resumed: true }),
-    ...(isResuming && !params.project && { project_from_resumed_session: true }),
+    ...projectOrigin(isResuming, params.project),
     detected_environment: env,
     last_session: lastSession,
     ...(projectState && { project_state: projectState }),
@@ -981,6 +1005,11 @@ function formatStartDisplay(result: SessionStartResult, displayInfoMap?: Map<str
     visual.push(`Resumed project: ${result.project} (no project was passed — pass project to start a session in another)`);
   }
 
+  // GIT-144: records saved without a project land with those of every other repo.
+  if (result.project_unnamed) {
+    visual.push(`No project named, so this session saves to "default". To name it: npx gitmem-mcp init --project <name>, or set GITMEM_PROJECT`);
+  }
+
   // Line 3: duration + surfaced scars for resumed/refreshed sessions
   if (result.resumed || result.refreshed) {
     const session = getCurrentSession();
@@ -1075,6 +1104,7 @@ function formatStartDisplay(result: SessionStartResult, displayInfoMap?: Map<str
     for (const d of result.recent_decisions!.slice(0, 3)) {
       const title = d.title.length > 50 ? d.title.slice(0, 47) + "..." : d.title;
       visual.push(`  ${title} · ${d.date}`);
+      for (const change of d.amended ?? []) visual.push(`    Changed by ${change.length > 90 ? change.slice(0, 87) + "..." : change}`);
     }
   }
 
@@ -1130,18 +1160,22 @@ export async function sessionStart(
   // 1. Detect agent (or use provided)
   const env = detectAgent();
   const agent = params.agent_identity || env.agent;
-  let project: Project = params.project || getConfigProject() || "default";
+  // GIT-144: GITMEM_PROJECT names the project as firmly as the argument does. A
+  // config file only decides where a new session goes; it does not stop an open
+  // session from being resumed.
+  const requestedProject = params.project || envProject() || undefined;
+  let project: Project = requestedProject ?? configuredProject().project;
 
   // Check for existing active session — reuse session_id but still load full context.
   // GIT-86: an explicit project only ever resumes a session of that project; a
   // miss starts a new session and leaves this process's other sessions open.
-  const existingSession = checkExistingSession(agent, params.force, params.project);
+  const existingSession = checkExistingSession(agent, params.force, requestedProject);
   const isResuming = existingSession !== null;
 
   // No project requested: the resumed session's project stands, and the
   // display names it (project_from_resumed_session). With a project requested
   // the lookup only matched that project, so there is nothing to override.
-  if (isResuming && existingSession?.project && !params.project) {
+  if (isResuming && existingSession?.project && !requestedProject) {
     project = existingSession.project;
   }
 
@@ -1301,7 +1335,7 @@ export async function sessionStart(
     session_id: sessionId,
     agent,
     ...(isResuming && { resumed: true }),
-    ...(isResuming && !params.project && { project_from_resumed_session: true }),
+    ...projectOrigin(isResuming, params.project),
     detected_environment: env,
     last_session: slimLastSession,
     ...(projectState && { project_state: projectState }),

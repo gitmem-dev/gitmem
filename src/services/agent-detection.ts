@@ -34,7 +34,9 @@ function isDocker(): boolean {
  */
 function hasFilesystemAccess(): boolean {
   try {
-    fs.accessSync("/tmp", fs.constants.R_OK);
+    // GIT-136: Windows has no /tmp, so every Windows client that sets no
+    // entrypoint was recorded as "cloud" (no filesystem).
+    fs.accessSync(process.platform === "win32" ? os.tmpdir() : "/tmp", fs.constants.R_OK);
     return true;
   } catch {
     return false;

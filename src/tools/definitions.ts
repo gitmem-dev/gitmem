@@ -413,6 +413,18 @@ export const TOOLS = [
           items: { type: "string" },
           description: "IDs of the scars, wins or decisions this one replaces, in the same project. They are retired as this is saved: recall and session_start stop showing them.",
         },
+        amends: {
+          type: "array",
+          description: "Decisions this one changes only in part. They stay in force, and the change is shown beside them wherever they appear. Use supersedes when the old decision no longer holds at all.",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "ID of the decision that is changed" },
+              what_changed: { type: "string", description: "The part that changed, in one sentence" },
+            },
+            required: ["id", "what_changed"],
+          },
+        },
       },
       required: ["title", "decision", "rationale"],
     },
@@ -657,6 +669,10 @@ export const TOOLS = [
           type: "number",
           description: "Number of entries to return (default: 10)",
         },
+        offset: {
+          type: "number",
+          description: "Entries to skip, for the next page",
+        },
         project: {
           type: "string",
 
@@ -882,7 +898,7 @@ export const TOOLS = [
   {
     name: "health",
     description:
-      "Show write health for the current session. Reports success/failure rates for all tracked fire-and-forget operations (metrics, cache, triple writes, embeddings, scar usage). Use this to diagnose silent failures.",
+      "Show write health for the current session. Reports success/failure rates for all tracked fire-and-forget operations (metrics, cache, triple writes, embeddings, scar usage), whether writes reach the store, and which embedding provider is used or why it is off. Use this to diagnose silent failures.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -1177,6 +1193,18 @@ export const TOOLS = [
           items: { type: "string" },
           description: "IDs of the scars, wins or decisions this one replaces, in the same project. They are retired as this is saved: recall and session_start stop showing them.",
         },
+        amends: {
+          type: "array",
+          description: "Decisions this one changes only in part. They stay in force, and the change is shown beside them wherever they appear. Use supersedes when the old decision no longer holds at all.",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "ID of the decision that is changed" },
+              what_changed: { type: "string", description: "The part that changed, in one sentence" },
+            },
+            required: ["id", "what_changed"],
+          },
+        },
       },
       required: ["title", "decision", "rationale"],
     },
@@ -1445,6 +1473,10 @@ export const TOOLS = [
         limit: {
           type: "number",
           description: "Number of entries (default: 10)",
+        },
+        offset: {
+          type: "number",
+          description: "Entries to skip, for the next page",
         },
         project: {
           type: "string",
@@ -1854,6 +1886,10 @@ export const TOOLS = [
         limit: {
           type: "number",
           description: "Number of entries (default: 10)",
+        },
+        offset: {
+          type: "number",
+          description: "Entries to skip, for the next page",
         },
         project: {
           type: "string",
@@ -2281,13 +2317,18 @@ export const TOOLS = [
 
   {
     name: "retire_record",
-    description: "Retire a scar, win, pattern or decision that is out of date: another record replaces it, or it is fixed or no longer true. recall and session_start stop showing it; search still finds it, marked. Nothing is deleted, and reopen_record undoes it. Give exactly one of replaced_by or evidence.",
+    description: "Retire scars, wins, patterns or decisions that are out of date: another record replaces them, or they are fixed or no longer true. recall and session_start stop showing them; search still finds them, marked. Nothing is deleted, and reopen_record undoes it. Give one of id or ids, and one of replaced_by or evidence.",
     inputSchema: {
       type: "object" as const,
       properties: {
         id: {
           type: "string",
           description: "ID of the record to retire: the UUID, or the short ID shown by recall, search or list_decisions",
+        },
+        ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "Instead of id: several records to retire for the same reason, such as duplicates of one scar. All are retired, or none, and the answer has a batch ID that undoes them together.",
         },
         replaced_by: {
           type: "string",
@@ -2298,12 +2339,11 @@ export const TOOLS = [
           description: "What makes it out of date when nothing replaces it: a commit, a PR, or the reason it no longer applies",
         },
       },
-      required: ["id"],
     },
   },
   {
     name: "reopen_record",
-    description: "Bring back a learning or decision retired with retire_record, supersedes or archive_learning.",
+    description: "Bring back a learning or decision retired with retire_record, supersedes or archive_learning, or everything one retire_record call retired.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -2311,8 +2351,33 @@ export const TOOLS = [
           type: "string",
           description: "ID of the retired record: the UUID or its short ID",
         },
+        batch: {
+          type: "string",
+          description: "Instead of id: the batch ID that retire_record printed. Brings back everything it retired.",
+        },
       },
-      required: ["id"],
+    },
+  },
+  {
+    name: "compaction_suggestions",
+    description: "Suggest which scars and decisions to retire: records that say nearly the same thing, and scars that agents said are fixed, corrected by another record, or from another project. Changes nothing. Show the suggestions to the person and act with retire_record only on what they confirm: records that look alike can also contradict each other.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        project: {
+          type: "string",
+          description: "Project namespace (e.g., 'my-project'). Scopes sessions and searches.",
+        },
+        kind: {
+          type: "string",
+          enum: ["learnings", "decisions"],
+          description: "Look only at learnings or only at decisions (default: both)",
+        },
+        limit: {
+          type: "number",
+          description: "Number of suggestions to return (default: 10, max: 50)",
+        },
+      },
     },
   },
   {

@@ -12,12 +12,19 @@
  * has to change their database. A new column or predicate would be refused
  * there. On the free tier the same rows are kept in knowledge_triples.json.
  *
+ * Records retired in one call share a "batch-<id>" entry in the row's domain
+ * list, so one call can bring them all back.
+ *
+ * A decision that is only partly changed is not retired. It gets a row with
+ * source_type "amendment" and subject "Amended by <id>: <what changed>".
+ * Versions that do not know it ignore it.
+ *
  * A learning also gets is_active=false. That is what takes it out of recall,
  * in older versions sharing the store too. A decision has no such column: the
  * row above is all there is, and readers of decisions have to look for it.
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import * as supabase from "./supabase-client.js";
 import { supportedColumns } from "./store-columns.js";
 import { getAgentIdentity } from "./agent-detection.js";
@@ -28,6 +35,9 @@ export const LINK_TABLE = "knowledge_triples";
 const ACTIVE = "lifecycle";
 const REOPENED = "lifecycle_reopened";
 const EVIDENCE_PREFIX = "Evidence: ";
+const AMENDMENT = "amendment";
+const AMENDMENT_RE = /^Amended by ([0-9a-f-]{36}): ([\s\S]*)$/i;
+const BATCH_PREFIX = "batch-";
 
 const FULL_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX_PREFIX_RE = /^[0-9a-f]{4,32}$/i;
@@ -58,6 +68,7 @@ interface LinkRow extends Record<string, unknown> {
   object: string;
   event_time: string;
   source_type: string | null;
+  domain?: string[] | null;
 }
 
 /** A request that cannot be carried out as asked. Nothing was written. */
@@ -179,22 +190,26 @@ export async function getReplacedIds(id: string): Promise<string[]> {
 
 // --- Writing ---
 
-async function insertLink(record: StoredRecord, subject: string): Promise<void> {
+async function insertLink(
+  record: StoredRecord,
+  subject: string,
+  { predicate = "supersedes", sourceType = ACTIVE, batch }: { predicate?: string; sourceType?: string; batch?: string } = {}
+): Promise<void> {
   const now = new Date().toISOString();
   const row = {
     id: uuidv4(),
     subject,
-    predicate: "supersedes",
+    predicate,
     object: record.id,
     event_time: now,
     decay_weight: 1.0,
     half_life_days: 9999,
     decay_floor: 0.1,
-    source_type: ACTIVE,
+    source_type: sourceType,
     // Left empty: recall prints the triples whose source_id is the scar it shows.
     source_id: null,
     source_linear_issue: null,
-    domain: [],
+    domain: batch ? [BATCH_PREFIX + batch] : [],
     project: record.project,
     created_at: now,
     updated_at: now,
@@ -258,8 +273,8 @@ function assertSameProject(old: StoredRecord, project: string): void {
   }
 }
 
-async function write(record: StoredRecord, subject: string): Promise<void> {
-  await insertLink(record, subject);
+async function write(record: StoredRecord, subject: string, batch?: string): Promise<void> {
+  await insertLink(record, subject, { batch });
   if (record.kind !== "learning") return;
   try {
     await setLearningActive(record.id, false);
@@ -270,8 +285,8 @@ async function write(record: StoredRecord, subject: string): Promise<void> {
   }
 }
 
-/** Retire `old` because `next` replaces it. */
-export async function replaceRecord(old: StoredRecord, next: StoredRecord): Promise<void> {
+/** Throws if `next` cannot replace `old`. Writes nothing. */
+async function assertReplaceable(old: StoredRecord, next: StoredRecord): Promise<void> {
   if (old.id === next.id) throw new LifecycleError("A record cannot replace itself.");
   assertSameProject(old, next.project);
   await assertNotRetired(old);
@@ -289,15 +304,181 @@ export async function replaceRecord(old: StoredRecord, next: StoredRecord): Prom
     if (id && seen.has(id)) break;
     if (id) seen.add(id);
   }
+}
+
+/** Retire `old` because `next` replaces it. */
+export async function replaceRecord(old: StoredRecord, next: StoredRecord): Promise<void> {
+  await assertReplaceable(old, next);
   await write(old, next.id);
+}
+
+function evidenceSubject(evidence: string): string {
+  const text = evidence.trim();
+  if (!text) throw new LifecycleError("Evidence is required: a commit, a PR, or the reason it no longer applies.");
+  return EVIDENCE_PREFIX + text;
 }
 
 /** Retire `record` because it is fixed or no longer true. */
 export async function resolveRecord(record: StoredRecord, evidence: string): Promise<void> {
-  const text = evidence.trim();
-  if (!text) throw new LifecycleError("Evidence is required: a commit, a PR, or the reason it no longer applies.");
+  const subject = evidenceSubject(evidence);
   await assertNotRetired(record);
-  await write(record, EVIDENCE_PREFIX + text);
+  await write(record, subject);
+}
+
+/**
+ * Retire several records for one reason. Everything is checked before anything
+ * is written, so a wrong id in the list changes nothing. If the store fails part
+ * way, the ones already done are brought back.
+ */
+export async function retireBatch(
+  records: StoredRecord[],
+  reason: { next: StoredRecord } | { evidence: string }
+): Promise<string> {
+  const subject = "next" in reason ? reason.next.id : evidenceSubject(reason.evidence);
+  for (const record of records) {
+    if (record.kind === "learning" && !record.active) {
+      throw new LifecycleError(`"${record.title}" (${shortId(record.id)}) is already archived. Leave it out of the list.`);
+    }
+    if ("next" in reason) await assertReplaceable(record, reason.next);
+    else await assertNotRetired(record);
+  }
+  const batch = uuidv4().slice(0, 8);
+  const done: StoredRecord[] = [];
+  try {
+    for (const record of records) {
+      await write(record, subject, batch);
+      done.push(record);
+    }
+  } catch (error) {
+    const stuck: string[] = [];
+    for (const record of done) {
+      await reopenRecord({ ...record, active: record.kind === "decision" }).catch(() => stuck.push(shortId(record.id)));
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(stuck.length === 0 ? message : `${message} These stayed retired: ${stuck.join(", ")}`);
+  }
+  return batch;
+}
+
+/** Some records of a batch were reopened, and then the store failed. */
+export class PartlyReopenedError extends Error {
+  constructor(message: string, readonly reopened: StoredRecord[]) {
+    super(message);
+    this.name = "PartlyReopenedError";
+  }
+}
+
+/**
+ * Bring back what one retireBatch call retired and nothing has changed since.
+ * `missing`: ids of records that somebody deleted from the store in the meantime.
+ */
+export async function reopenBatch(batch: string): Promise<{ records: StoredRecord[]; missing: string[] }> {
+  const id = batch.trim().toLowerCase().replace(BATCH_PREFIX, "");
+  if (!/^[0-9a-f]{8}$/.test(id)) throw new LifecycleError(`"${batch}" is not a batch ID. It has 8 characters, as retire_record printed it.`);
+  const tag = BATCH_PREFIX + id;
+  const links = hasSupabase()
+    ? await supabase.directQueryAll<LinkRow>(LINK_TABLE, {
+        select: "id,object",
+        filters: { predicate: "eq.supersedes", source_type: `eq.${ACTIVE}`, domain: `cs.{${tag}}` },
+        order: "event_time.asc,id.asc",
+      })
+    : (await getStorage().query<LinkRow>(LINK_TABLE, {})).filter((r) => r.source_type === ACTIVE && r.domain?.includes(tag));
+  if (links.length === 0) throw new LifecycleError(`Nothing is retired under batch ${id}.`);
+  const records: StoredRecord[] = [];
+  const missing: string[] = [];
+  try {
+    for (const { object } of links) {
+      const found = await Promise.all([rowsById("learnings", object, "id"), rowsById("decisions", object, "id")]);
+      if (found.flat().length === 0) {
+        missing.push(object);
+        continue;
+      }
+      const record = await findRecord(object);
+      await reopenRecord(record);
+      records.push(record);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new PartlyReopenedError(`${records.length} of ${links.length} were reopened. Run it again for the rest. ${message}`, records);
+  }
+  if (records.length === 0) throw new LifecycleError(`The records retired under batch ${id} are no longer in the store.`);
+  return { records, missing };
+}
+
+// --- Amending decisions ---
+
+export interface Amendment {
+  /** Id of the decision that changed part of this one. */
+  by: string;
+  what_changed: string;
+  at: string;
+}
+
+/** Check a new decision's `amends` list before the decision is written. */
+export async function findAmendable(
+  amends: Array<{ id: string; what_changed: string }>,
+  project: string
+): Promise<Array<{ record: StoredRecord; what_changed: string }>> {
+  const found = [];
+  for (const { id, what_changed } of amends) {
+    const record = await findRecord(id);
+    if (record.kind !== "decision") {
+      throw new LifecycleError(`"${record.title}" (${shortId(record.id)}) is a learning. Only decisions can be amended; to change a learning, replace it with supersedes.`);
+    }
+    if (record.project !== project) {
+      throw new LifecycleError(`"${record.title}" (${shortId(record.id)}) is in project "${record.project}", not "${project}". Both must be in the same project.`);
+    }
+    await assertNotRetired(record);
+    found.push({ record, what_changed: what_changed.trim() });
+  }
+  return found;
+}
+
+/** Note on each decision what the one just created changes in it. Returns lines for the tool's answer. */
+export async function writeAmendments(
+  amends: Array<{ record: StoredRecord; what_changed: string }>,
+  newId: string
+): Promise<string[]> {
+  const lines: string[] = [];
+  for (const { record, what_changed } of amends) {
+    try {
+      await insertLink(record, `Amended by ${newId}: ${what_changed}`, { predicate: "influenced_by", sourceType: AMENDMENT });
+      lines.push(`Amends ${shortId(record.id)} "${record.title}": ${what_changed}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      lines.push(`NOT noted on ${shortId(record.id)} "${record.title}" (${message}). The new decision itself is saved.`);
+    }
+  }
+  return lines;
+}
+
+/** What later decisions changed in these, oldest first. An amendment ends when the decision that made it is retired. */
+export async function getAmendments(ids: string[]): Promise<Map<string, Amendment[]>> {
+  const byDecision = new Map<string, Amendment[]>();
+  if (ids.length === 0) return byDecision;
+  let rows: LinkRow[] = [];
+  if (hasSupabase()) {
+    for (let i = 0; i < ids.length; i += ID_CHUNK) {
+      rows.push(...await supabase.directQueryAll<LinkRow>(LINK_TABLE, {
+        select: "id,subject,object,event_time",
+        filters: { object: supabase.safeInFilter(ids.slice(i, i + ID_CHUNK)), source_type: `eq.${AMENDMENT}` },
+        order: "event_time.asc,id.asc",
+      }));
+    }
+  } else {
+    const wanted = new Set(ids);
+    rows = (await getStorage().query<LinkRow>(LINK_TABLE, { order: "event_time.asc" }))
+      .filter((r) => r.source_type === AMENDMENT && wanted.has(r.object));
+  }
+  const parsed = rows.flatMap((r) => {
+    const [, by, what_changed] = r.subject.match(AMENDMENT_RE) ?? [];
+    return by ? [{ object: r.object, amendment: { by, what_changed, at: r.event_time } }] : [];
+  });
+  const retired = await getRetirements([...new Set(parsed.map((p) => p.amendment.by))]);
+  for (const { object, amendment } of parsed) {
+    if (!retired.has(amendment.by)) byDecision.set(object, [...(byDecision.get(object) ?? []), amendment]);
+  }
+  return byDecision;
 }
 
 /** Undo a retirement, or an archive_learning. */

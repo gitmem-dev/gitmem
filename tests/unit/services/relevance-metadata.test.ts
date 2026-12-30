@@ -104,7 +104,8 @@ describe("hook-scars.json is owner-only (GIT-109)", () => {
 
       persistScarsForHooks([{ id: A, title: "t", description: "d", severity: "high" }]);
 
-      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      // Windows has no mode bits: stat reports 0666 whatever was asked for.
+      if (process.platform !== "win32") expect(fs.statSync(file).mode & 0o777).toBe(0o600);
       expect(JSON.parse(fs.readFileSync(file, "utf8"))[0].id).toBe(A);
     } finally {
       clearGitmemDirCache();

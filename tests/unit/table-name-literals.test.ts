@@ -64,7 +64,7 @@ function scan(): { bare: Finding[]; doublePrefixed: Finding[]; allowlistedSeen: 
   const allowlistedSeen = new Set<string>();
 
   for (const full of collectTsFiles(SRC)) {
-    const file = relative(join(SRC, ".."), full);
+    const file = relative(join(SRC, ".."), full).replace(/\\/g, "/"); // the lists above use "/"
     const src = readFileSync(full, "utf-8");
     const lineOf = (i: number) => src.slice(0, i).split("\n").length;
     const flag = (name: string, i: number, text: string) => {

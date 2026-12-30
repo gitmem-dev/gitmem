@@ -204,6 +204,7 @@ async function startServer({ home, gitmemDir, ollamaUrl, netlog, stderrSink, ext
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !STRIP.test(k)));
   Object.assign(env, {
     HOME: home,
+    USERPROFILE: home, // what Node reads on Windows
     GITMEM_DIR: gitmemDir,
     GITMEM_TIER: "pro",
     SUPABASE_URL,
@@ -212,7 +213,7 @@ async function startServer({ home, gitmemDir, ollamaUrl, netlog, stderrSink, ext
     OLLAMA_URL: ollamaUrl,
     GITMEM_OLLAMA_MODEL: "fake",
     GITMEM_EMBEDDING_DIM: String(DIM),
-    GITMEM_DEFAULT_PROJECT: PROJECT,
+    GITMEM_PROJECT: PROJECT,
     GITMEM_NETLOG: netlog,
     NODE_OPTIONS: `--import=${pathToFileURL(NETLOG_PRELOAD).href}`,
     NO_COLOR: "1",
@@ -305,11 +306,11 @@ async function flow() {
   ];
   writeFileSync(join(gitmemDir, "threads.json"), JSON.stringify(localThreads, null, 2));
 
-  // A Claude Code transcript where session_close looks for one (~/.claude/projects/<cwd with / -> ->).
+  // A Claude Code transcript where session_close looks for one (~/.claude/projects/<cwd, every other character than a-z, A-Z, 0-9 as ->).
   // Every real CLI/desktop close finds one, so the driver must too.
   const claudeSessionId = randomUUID();
   for (const cwd of new Set([home, realpathSync(home)])) {
-    const dir = join(home, ".claude", "projects", cwd.replace(/\//g, "-"));
+    const dir = join(home, ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${claudeSessionId}.jsonl`), JSON.stringify({ type: "user", session_id: claudeSessionId, message: { role: "user", content: "hi" } }) + "\n");
   }
@@ -386,7 +387,8 @@ async function flow() {
   // GIT-99: a standard close with no payload file and no inline reflection
   // names the absolute path this server reads, instead of "requires N answers".
   // GIT-122: the payload lives in the closing session's own folder.
-  const expectedPayloadPath = join(gitmemDir, "sessions", sessionId, "closing-payload.json");
+  // The answer is JSON, where a Windows path has its backslashes doubled.
+  const expectedPayloadPath = JSON.stringify(join(gitmemDir, "sessions", sessionId, "closing-payload.json")).slice(1, -1);
   const scNoPayload = await step("session_close", { session_id: sessionId, close_type: "standard" });
   const missingPayloadNamed = scNoPayload.includes(`closing-payload.json not found at ${expectedPayloadPath}`)
     && !/requires closing_reflection|requires task_completion/.test(scNoPayload);
@@ -720,7 +722,8 @@ async function projects() {
   const netlog = join(outDir, `netlog-${label}-projects.jsonl`);
   writeFileSync(netlog, "");
   const stderr = [];
-  const srv = await startServer({ home, gitmemDir, ollamaUrl: ollama.url, netlog, stderrSink: stderr });
+  // GIT-144: GITMEM_PROJECT counts as naming a project, and one step names none.
+  const srv = await startServer({ home, gitmemDir, ollamaUrl: ollama.url, netlog, stderrSink: stderr, extraEnv: { GITMEM_PROJECT: "" } });
   await waitQuiet(netlog, { minMs: 2000 });
 
   const steps = [];

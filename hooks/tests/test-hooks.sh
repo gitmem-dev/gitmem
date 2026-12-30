@@ -66,18 +66,47 @@ for DIR in "$STATE_ROOT" "$GITMEM_LEGACY_STATE_PARENT"; do
         *) echo "REFUSING TO RUN: $DIR is not under this run's scratch folder"; exit 2 ;;
     esac
 done
-unset GITMEM_ENABLED GITMEM_SERVER_PATH MCP_CONFIG_PATH GITMEM_CLIENT_PID CLAUDE_SESSION_ID
+unset GITMEM_PROJECT GITMEM_ENABLED GITMEM_SERVER_PATH MCP_CONFIG_PATH GITMEM_CLIENT_PID CLAUDE_SESSION_ID LOCALAPPDATA
+
+# GIT-136: the suite also runs in Git Bash on Windows. Paths reach node there as
+# C:/..., and the pid the hooks check is the Windows one, not bash's own.
+case "$OSTYPE" in msys*|cygwin*) WINDOWS=1 ;; *) WINDOWS="" ;; esac
+native() { if [ -n "$WINDOWS" ]; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+if [ -n "$WINDOWS" ]; then LIVE_PID=$(cat "/proc/$$/winpid"); else LIVE_PID=$$; fi
+
+# A link is a full copy in Git Bash, and Windows has thousands of commands: leave
+# out the folders that hold a named one, and put back what the hooks need.
+path_without_windows() {
+    local out="$1" d n found rest="" old_ifs="$IFS"; shift
+    IFS=:
+    for d in $PATH; do
+        IFS="$old_ifs"; found=""
+        for n in "$@"; do
+            if [ -e "$d/$n" ] || [ -e "$d/$n.exe" ] || [ -e "$d/$n.cmd" ]; then found=1; fi
+        done
+        if [ -z "$found" ]; then rest="$rest:$d"; continue; fi
+        for n in node jq; do
+            case " $* " in *" $n "*) continue ;; esac
+            if [ -e "$d/$n.exe" ] && [ ! -e "$out/$n" ]; then
+                printf '#!/bin/sh\nexec "%s" "$@"\n' "$d/$n.exe" > "$out/$n"
+            fi
+        done
+    done
+    IFS="$old_ifs"
+    echo "$out$rest"
+}
 
 # A PATH holding every command on the current PATH except the ones named.
 path_without() {
     local out="$1"; shift
     mkdir -p "$out"
+    if [ -n "$WINDOWS" ]; then path_without_windows "$out" "$@"; return; fi
     local d f n old_ifs="$IFS"
     IFS=:
     for d in $PATH; do
         [ -d "$d" ] || continue
         for f in "$d"/*; do
-            n=$(basename "$f")
+            n="${f##*/}"
             [ -x "$f" ] && [ ! -e "$out/$n" ] && ln -s "$f" "$out/$n" 2>/dev/null || true
         done
     done
@@ -182,6 +211,31 @@ else
          'Contains session_start(project: "acme-hooks")' \
          "$OUTPUT"
 fi
+
+# Test 1.2c (GIT-144): GITMEM_PROJECT wins over the repo's config, the config is
+# found from a subfolder, and the search ends at the repository root. The last
+# case has no jq.
+hint_in() { (cd "$1" && echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null | grep -o 'session_start(.*)' | head -1); }
+expect_hint() { # name, expected, actual
+    if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "$2" "$3"; fi
+}
+export GITMEM_ENABLED=true
+SUB="$TMPDIR/repo-git115/packages/api"
+mkdir -p "$SUB" "$TMPDIR/repo-git115/vendor/lib/.git"
+expect_hint "Project found from a subfolder of the repo" 'session_start(project: "acme-hooks")' "$(hint_in "$SUB")"
+expect_hint "GITMEM_PROJECT wins over the repo's config" 'session_start(project: "from-env")' "$(GITMEM_PROJECT=from-env hint_in "$SUB")"
+expect_hint "A blank GITMEM_PROJECT counts as unset" 'session_start(project: "acme-hooks")' "$(GITMEM_PROJECT=' ' hint_in "$SUB")"
+expect_hint "A repository inside another does not take its project" 'session_start()' "$(hint_in "$TMPDIR/repo-git115/vendor/lib")"
+expect_hint "A quote or a line break in the name cannot leave the instruction" 'session_start(project: "a\" b")' "$(GITMEM_PROJECT=$'a"\nb' hint_in "$SUB")"
+mkdir -p "$HOME/.gitmem" "$HOME/loose"
+echo '{"project":"store-name"}' > "$HOME/.gitmem/config.json"
+expect_hint "The home folder's config is the store's, and is left to the server" 'session_start()' "$(hint_in "$HOME/loose")"
+rm -rf "$HOME/.gitmem" "$HOME/loose"
+if command -v node >/dev/null 2>&1; then
+    NOJQ=$(path_without "$TMPDIR/bin-nojq" jq)
+    expect_hint "Project read without jq" 'session_start(project: "acme-hooks")' "$(PATH="$NOJQ" hint_in "$SUB")"
+fi
+unset GITMEM_ENABLED
 rm -rf "$TMPDIR/repo-git115"
 
 # Test 1.3: Gitmem NOT in .mcp.json (may still detect via disk fallback)
@@ -705,20 +759,43 @@ R_HOME="$TMPDIR/r-home"; R_GH="$TMPDIR/r-gh"; R_DIR="$TMPDIR/r-dir/.gitmem"; R_C
 mkdir -p "$R_HOME" "$R_GH" "$R_DIR" "$R_CWD/.gitmem"
 
 GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" GITMEM_HOME="$R_GH" GITMEM_DIR="$R_DIR")
-[ "$GOT" = "$R_DIR" ] && pass "GITMEM_DIR wins over GITMEM_HOME and HOME" \
+[ "$GOT" = "$(native "$R_DIR")" ] && pass "GITMEM_DIR wins over GITMEM_HOME and HOME" \
     || fail "GITMEM_DIR precedence" "$R_DIR" "$GOT"
 
 GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" GITMEM_HOME="$R_GH")
-[ "$GOT" = "$R_GH/.gitmem" ] && pass "GITMEM_HOME/.gitmem wins over HOME" \
+[ "$GOT" = "$(native "$R_GH/.gitmem")" ] && pass "GITMEM_HOME/.gitmem wins over HOME" \
     || fail "GITMEM_HOME precedence" "$R_GH/.gitmem" "$GOT"
 
 GOT=$(resolve_root "$R_CWD" HOME="$R_HOME")
-[ "$GOT" = "$R_HOME/.gitmem" ] && pass "falls back to ~/.gitmem — never cwd/.gitmem" \
+[ "$GOT" = "$(native "$R_HOME/.gitmem")" ] && pass "falls back to ~/.gitmem — never cwd/.gitmem" \
     || fail "HOME fallback" "$R_HOME/.gitmem" "$GOT"
 
 GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" GITMEM_DIR="rel/.gitmem")
-[ "$GOT" = "$R_CWD/rel/.gitmem" ] && pass "relative GITMEM_DIR is made absolute" \
+[ "$GOT" = "$(native "$R_CWD/rel/.gitmem")" ] && pass "relative GITMEM_DIR is made absolute" \
     || fail "relative GITMEM_DIR" "$R_CWD/rel/.gitmem" "$GOT"
+
+# GIT-136: Git Bash on Windows, imitated: OSTYPE says msys, and a stub cygpath
+# answers as the real one does for /c/... paths.
+GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" OSTYPE=msys GITMEM_DIR='C:\Users\me\.gitmem')
+[ "$GOT" = "C:/Users/me/.gitmem" ] && pass "Windows: GITMEM_DIR with a drive letter is absolute" \
+    || fail "Windows GITMEM_DIR" "C:/Users/me/.gitmem" "$GOT"
+
+GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" OSTYPE=msys GITMEM_HOME='D:\data')
+[ "$GOT" = "D:/data/.gitmem" ] && pass "Windows: GITMEM_HOME with a drive letter is absolute" \
+    || fail "Windows GITMEM_HOME" "D:/data/.gitmem" "$GOT"
+
+mkdir -p "$TMPDIR/cygpath-bin"
+printf '#!/bin/sh\nprintf "%%s" "$2" | sed "s|^/c/|C:/|"\n' > "$TMPDIR/cygpath-bin/cygpath"
+chmod +x "$TMPDIR/cygpath-bin/cygpath"
+GOT=$(resolve_root "$R_CWD" HOME="/c/Users/me" OSTYPE=msys PATH="$TMPDIR/cygpath-bin:$PATH")
+[ "$GOT" = "C:/Users/me/.gitmem" ] && pass "Windows: a /c/... home becomes C:/..., which node can open" \
+    || fail "Windows HOME" "C:/Users/me/.gitmem" "$GOT"
+
+if [ -z "$WINDOWS" ]; then
+    GOT=$(resolve_root "$R_CWD" HOME="$R_HOME" GITMEM_DIR='C:/odd')
+    [ "$GOT" = "$R_CWD/C:/odd" ] && pass "elsewhere C:/odd is still a relative path" \
+        || fail "C:/ off Windows" "$R_CWD/C:/odd" "$GOT"
+fi
 
 # Hooks find the store from any cwd, and ignore a decoy .gitmem in cwd.
 setup_state 10 60
@@ -728,7 +805,9 @@ OUTPUT=$( cd "$R_CWD" && echo "$IN" | bash "$SCRIPT_DIR/scripts/session-close-ch
 is_reminder "$OUTPUT" && pass "Stop hook reads GITMEM_DIR from an unrelated cwd (decoy cwd/.gitmem ignored)" \
     || fail "Stop hook cwd independence" "a reminder" "$OUTPUT"
 
-# A store path with a quote in it still reminds, with valid JSON.
+# A store path with a quote in it still reminds, with valid JSON. Windows allows
+# no quote in a name.
+if [ -z "$WINDOWS" ]; then
 Q_DIR="$TMPDIR/q\"uote/.gitmem"; mkdir -p "$Q_DIR"
 echo '{"sessions":[{"session_id":"q"}]}' > "$Q_DIR/active-sessions.json"
 setup_state 10 60
@@ -736,6 +815,7 @@ mkdir -p "$Q_DIR/hook-state"; cp -R "$STATE_DIR" "$Q_DIR/hook-state/"
 OUTPUT=$( echo "$IN" | GITMEM_DIR="$Q_DIR" bash "$SCRIPT_DIR/scripts/session-close-check.sh" 2>/dev/null )
 is_reminder "$OUTPUT" && pass "store path with a quote: still reminds, valid JSON" \
     || fail "store path with a quote" "a reminder" "$OUTPUT"
+fi
 
 # Registry entries whose pid is dead on this host are skipped.
 DEAD_PID=99999999
@@ -756,7 +836,7 @@ is_reminder "$OUTPUT" && pass "an entry from another host is kept (its pid canno
 # recall-check uses the newest LIVE session, not sessions[0].
 remove_session_registry
 echo "{\"sessions\":[
-  {\"session_id\":\"live-old\",\"pid\":$$,\"hostname\":\"$HOST\",\"started_at\":\"2026-09-21T00:00:00Z\"},
+  {\"session_id\":\"live-old\",\"pid\":$LIVE_PID,\"hostname\":\"$HOST\",\"started_at\":\"2026-09-21T00:00:00Z\"},
   {\"session_id\":\"dead-new\",\"pid\":$DEAD_PID,\"hostname\":\"$HOST\",\"started_at\":\"2026-09-21T09:00:00Z\"}]}" > "$GITMEM_DIR/active-sessions.json"
 create_session_data "live-old" '[{"scar_id":"s1","scar_title":"Unconfirmed","source":"recall"}]' '[]'
 create_session_data "dead-new" '[]' '[]'
@@ -768,13 +848,21 @@ OUTPUT=$(echo '{"session_id":"hook-test","tool_name":"Bash","tool_input":{"comma
 echo "$OUTPUT" | grep -q "block" && pass "recall-check reads the live session's scars (dead newer entry skipped)" \
     || fail "recall-check live session" "block on unconfirmed scar of live-old" "$OUTPUT"
 
-# The pid check needs no `ps` (minimal images have none).
+# GIT-136: Git Bash's own kill does not know Windows pids. A bash function
+# stands in for that: it knows no pid at all.
+GOT=$(OSTYPE=msys bash -c 'kill() { return 1; }; ps() { return 1; }; . "$0/scripts/resolve-root.sh"; gitmem_live_session_ids | tr "\n" " "' "$SCRIPT_DIR")
+[ "$GOT" = "live-old " ] && pass "Windows: live sessions are found, the dead one skipped, without bash's kill" \
+    || fail "Windows live session ids" "live-old" "$GOT"
+
+# The pid check needs no `ps` (minimal images have none). On Windows node does it.
+if [ -z "$WINDOWS" ]; then
 GOT=$(PATH="$TMPDIR/no-ps-bin" "$BASH" -c '. "$0/scripts/resolve-root.sh"; gitmem_pid_alive $$ && echo alive; gitmem_pid_alive '"$DEAD_PID"' || echo dead' "$SCRIPT_DIR" 2>/dev/null | tr "\n" " ")
 [ "$GOT" = "alive dead " ] && pass "gitmem_pid_alive works with no ps on PATH" \
     || fail "pid check without ps" "alive dead" "$GOT"
 GOT=$(bash -c '. "$0/scripts/resolve-root.sh"; gitmem_pid_alive 1 && echo alive' "$SCRIPT_DIR")
 [ "$GOT" = "alive" ] && pass "a live pid owned by another user (EPERM) counts as alive" \
     || fail "EPERM pid alive" "alive" "$GOT"
+fi
 
 remove_session_registry
 
@@ -794,7 +882,8 @@ process.stdout.write("STUB-SCAR for: " + process.argv[2]);
 STUB
 PROMPT_JSON='{"prompt":"add a retry to the deploy script before the migration"}'
 
-NO_TIMEOUT_PATH=$(path_without "$TMPDIR/bin-no-timeout" timeout gtimeout)
+# Git Bash always has timeout, in the folder that holds everything else it needs.
+if [ -n "$WINDOWS" ]; then NO_TIMEOUT_PATH="$PATH"; else NO_TIMEOUT_PATH=$(path_without "$TMPDIR/bin-no-timeout" timeout gtimeout); fi
 OUT=$(echo "$PROMPT_JSON" | PATH="$NO_TIMEOUT_PATH" bash "$PKG/hooks/scripts/auto-retrieve-hook.sh" 2>/dev/null) || true
 echo "$OUT" | grep -q "STUB-SCAR" && pass "auto-retrieve works with no timeout/gtimeout on PATH (stock macOS)" \
     || fail "auto-retrieve without timeout" "STUB-SCAR in additionalContext" "$OUT"
@@ -824,6 +913,33 @@ cp "$PKG/dist/hooks/quick-retrieve.js" "$NPX_HOME/.npm/_npx/abc123/node_modules/
 OUT=$(echo "$PROMPT_JSON" | HOME="$NPX_HOME" PATH="$NO_PKG_PATH" bash "$COPIED/auto-retrieve-hook.sh" 2>/dev/null) || true
 echo "$OUT" | grep -q "STUB-SCAR" && pass "copied hooks find gitmem-mcp in npx's cache" \
     || fail "npx cache lookup" "STUB-SCAR" "$OUT"
+
+# GIT-136: on Windows npx keeps its cache in %LOCALAPPDATA%, a path with
+# backslashes, and a user name may hold a space.
+WIN_LOCAL="$TMPDIR/Jane Doe/Local"
+mkdir -p "$WIN_LOCAL/npm-cache"; cp -R "$NPX_HOME/.npm/_npx" "$WIN_LOCAL/npm-cache/"
+OUT=$(echo "$PROMPT_JSON" | HOME="$EMPTY_HOME" LOCALAPPDATA="$(native "$WIN_LOCAL" | tr '/' '\\')" PATH="$NO_PKG_PATH" bash "$COPIED/auto-retrieve-hook.sh" 2>/dev/null) || true
+echo "$OUT" | grep -q "STUB-SCAR" && pass "copied hooks find gitmem-mcp in npx's cache on Windows" \
+    || fail "npx cache on Windows" "STUB-SCAR" "$OUT"
+
+# gitmem set up for the user, not the repo, is found without jq.
+USER_HOME="$TMPDIR/user-home"; mkdir -p "$USER_HOME"
+echo '{"mcpServers":{"gitmem":{"command":"npx"}}}' > "$USER_HOME/.claude.json"
+NO_JQ_PATH=$(path_without "$TMPDIR/bin-no-jq" jq pgrep)
+OUT=$(cd "$EMPTY_HOME" && echo "$IN" | HOME="$USER_HOME" PATH="$NO_JQ_PATH" bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null) || true
+echo "$OUT" | grep -q "SESSION START" && pass "session-start finds gitmem in ~/.claude.json without jq" \
+    || fail "~/.claude.json without jq" "SESSION START" "$OUT"
+
+# jq on Windows ends its lines with \r\n: a stand-in for it, and for the system.
+mkdir -p "$TMPDIR/crlf-bin"
+cat > "$TMPDIR/crlf-bin/jq" <<'STUB'
+#!/bin/sh
+exec node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const v=process.argv[1].split(" ")[0].split(".").filter(Boolean).reduce((o,k)=>o?.[k],JSON.parse(d));if(v!=null)process.stdout.write(v+"\r\n")})' "$2"
+STUB
+chmod +x "$TMPDIR/crlf-bin/jq"
+OUT=$(echo '{"tool_name":"Read","tool_input":{"file_path":"/x/.env"}}' | OSTYPE=msys PATH="$TMPDIR/crlf-bin:$PATH" bash "$SCRIPT_DIR/scripts/credential-guard.sh" 2>/dev/null) || true
+echo "$OUT" | grep -q '"decision": "block"' && pass "Windows: credential-guard blocks with a jq that writes CRLF" \
+    || fail "credential-guard with CRLF jq" "decision block" "$OUT"
 
 # session-start: no pgrep must not stall the 10 s hook for the 7 s gate.
 NO_PGREP_PATH=$(path_without "$TMPDIR/bin-no-pgrep" pgrep)
@@ -911,8 +1027,8 @@ two_client_registry() {
     mkdir -p "$TMPDIR/.gitmem"
     cat > "$TMPDIR/.gitmem/active-sessions.json" <<REG
 {"sessions":[
- {"session_id":"sess-a","started_at":"2026-01-01T00:00:00Z","hostname":"$HOST_NOW","pid":$$,"client_pid":1111},
- {"session_id":"sess-b","started_at":"2026-01-01T00:05:00Z","hostname":"$HOST_NOW","pid":$$,"client_pid":2222}
+ {"session_id":"sess-a","started_at":"2026-01-01T00:00:00Z","hostname":"$HOST_NOW","pid":$LIVE_PID,"client_pid":1111},
+ {"session_id":"sess-b","started_at":"2026-01-01T00:05:00Z","hostname":"$HOST_NOW","pid":$LIVE_PID,"client_pid":2222}
 ]}
 REG
 }
@@ -947,7 +1063,7 @@ echo "$OUT" | grep -q '"decision": "block"' && echo "$OUT" | grep -q "Scar A2" &
 setup_state 0 0
 remove_session_registry
 mkdir -p "$TMPDIR/.gitmem"
-echo "{\"sessions\":[{\"session_id\":\"legacy\",\"started_at\":\"2026-01-01T00:00:00Z\",\"hostname\":\"$HOST_NOW\",\"pid\":$$}]}" > "$TMPDIR/.gitmem/active-sessions.json"
+echo "{\"sessions\":[{\"session_id\":\"legacy\",\"started_at\":\"2026-01-01T00:00:00Z\",\"hostname\":\"$HOST_NOW\",\"pid\":$LIVE_PID}]}" > "$TMPDIR/.gitmem/active-sessions.json"
 create_session_data "legacy" "[$SCAR_A]" "[]"
 OUT=$(echo "$PUSH" | GITMEM_CLIENT_PID=1111 bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 echo "$OUT" | grep -q '"decision": "block"' && pass "legacy entry without client_pid is still gated" \
@@ -956,6 +1072,8 @@ echo "$OUT" | grep -q '"decision": "block"' && pass "legacy entry without client
 # Detection without the override: the hook's client is its nearest non-shell
 # ancestor. A node process stands in for Claude Code: it registers sessions with
 # its own pid as client_pid and runs the hook through a shell, as Claude does.
+# Windows has no such ancestry (src/services/process-identity.ts).
+if [ -z "$WINDOWS" ]; then
 setup_state 0 0
 remove_session_registry
 create_session_data "sess-a" "[$SCAR_A]" "[]"
@@ -971,6 +1089,7 @@ OUT=$(env -u GITMEM_CLIENT_PID REG="$TMPDIR/.gitmem/active-sessions.json" HOOK="
     process.stdout.write(r.stdout);' 2>/dev/null)
 echo "$OUT" | grep -q '"decision": "block"' && pass "client detected from process ancestry (no override) → own session gated" \
     || fail "ancestry detection" "block" "$OUT"
+fi
 
 remove_session_registry
 

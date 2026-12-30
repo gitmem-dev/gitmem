@@ -11,9 +11,9 @@
  * Performance target: <500ms (Supabase query with fallback)
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { hasSupabase, getTableName } from "../services/tier.js";
-import { getThreads, getProject } from "../services/session-state.js";
+import { getThreads } from "../services/session-state.js";
 import { aggregateThreads, loadThreadsFile, mergeThreadStates } from "../services/thread-manager.js";
 import { deduplicateThreadList } from "../services/thread-dedup.js";
 import { listThreadsFromSupabase } from "../services/thread-supabase.js";
@@ -27,6 +27,7 @@ import {
 import { formatThreadForDisplay } from "../services/timezone.js";
 import { wrapDisplay, truncate, productLine, dimText } from "../services/display-protocol.js";
 import type { ListThreadsParams, ListThreadsResult, ThreadObject } from "../types/index.js";
+import { resolveProject } from "../services/project.js";
 
 /** Minimal session shape for aggregation (matches session_start) */
 interface SessionRecord {
@@ -88,7 +89,7 @@ export async function listThreads(
 
   const statusFilter = params.status || "open";
   const includeResolved = params.include_resolved ?? false;
-  const project = params.project || getProject() || "default";
+  const project = resolveProject(params.project);
 
   let allThreads: ThreadObject[] | null = null;
   let source: "supabase" | "aggregation" | "memory" | "file" = "file";

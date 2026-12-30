@@ -28,12 +28,14 @@
 import { getTier, hasSupabase, getTablePrefix, getTableName } from "./tier.js";
 import { isConfigured, directQuery, getStorePermissionAdvice } from "./supabase-client.js";
 import { isPermissionDenied } from "./store-permission.js";
+import { unusableSecretFiles } from "./license.js";
 
 /** Error messages that indicate a resolved table is absent on the backend. */
 const SCHEMA_MISS = /PGRST205|schema cache|does not exist|Could not find the table/i;
 
 export type WritePathMode =
   | "local"                 // free tier, no Supabase creds — local writes are intentional
+  | "unusable_secret_file"  // SUPABASE_*_FILE is set but its file gives no value (GIT-141)
   | "free_with_credentials" // creds present but tier free — writes silently local (bug)
   | "missing_tables"        // pro/dev but resolved tables absent (bug)
   | "no_permission"         // pro/dev, tables present but the key's role may not use them (GIT-133)
@@ -46,7 +48,7 @@ export interface WritePathResult {
   ok: boolean;
   mode: WritePathMode;
   missing?: string[];
-  /** unreachable: the probe error, as the store reported it. no_permission: what to do. */
+  /** unreachable: the probe error, as the store reported it. no_permission: what to do. unusable_secret_file: the variables. */
   error?: string;
 }
 
@@ -85,6 +87,7 @@ function summarize(r: WritePathResult, timeoutMs: number): string {
   switch (r.mode) {
     case "supabase": return "Supabase — learnings/decisions tables present, writes are durable";
     case "local": return "local files (free tier, no Supabase configured) — intended";
+    case "unusable_secret_file": return `${r.error} is not usable, so Supabase is not configured and nothing is saved to it. Fix the file and restart`;
     case "free_with_credentials": return "Supabase is configured but the tier resolved to FREE — writes are going to local files, NOT Supabase";
     case "missing_tables": return `tables missing on the Supabase backend (${(r.missing || []).join(", ")}) — create_learning / create_decision will fail`;
     case "no_permission": return `no permission on the Supabase tables, nothing can be read or saved: ${r.error}`;
@@ -154,6 +157,12 @@ export async function checkWritePath(): Promise<WritePathResult> {
   try {
     // No Supabase credentials → legitimate free tier; local writes are intended.
     if (!isConfigured()) {
+      // A secret file that cannot be read is a mistake, not a choice of free tier
+      // (already warned on stderr, by name).
+      const unusable = unusableSecretFiles().filter((name) => name.startsWith("SUPABASE_"));
+      if (unusable.length > 0) {
+        return { ok: false, mode: "unusable_secret_file", error: unusable.join(", ") };
+      }
       return { ok: true, mode: "local" };
     }
 

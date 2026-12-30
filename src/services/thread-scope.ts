@@ -32,7 +32,8 @@
  * Deciding *who the caller is* belongs to session recovery (GIT-51), not here.
  */
 
-import { getCurrentSession, getProject } from "./session-state.js";
+import { getCurrentSession } from "./session-state.js";
+import { resolveProject } from "./project.js";
 import type { Project } from "../types/index.js";
 
 // --- Types ---
@@ -105,8 +106,7 @@ export function resolveThreadScope(overrides?: {
 }): ThreadScope {
   const session = getCurrentSession();
 
-  const project =
-    overrides?.project ?? getProject() ?? ("default" as Project);
+  const project = resolveProject(overrides?.project);
 
   const sessionId =
     overrides?.sessionId !== undefined

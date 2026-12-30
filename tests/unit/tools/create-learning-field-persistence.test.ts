@@ -90,10 +90,6 @@ vi.mock("../../../src/services/metrics.js", async (importOriginal) => {
   };
 });
 
-vi.mock("uuid", () => ({
-  v4: vi.fn(() => "test-uuid-learning"),
-}));
-
 import { createLearning } from "../../../src/tools/create-learning.js";
 import type { CreateLearningParams, LearningType } from "../../../src/types/index.js";
 

@@ -86,7 +86,7 @@ describe.skipIf(!DOCKER_AVAILABLE)("Pro Tier - Fresh Install E2E", () => {
     // GIT-123: the server's store is a scratch dir, never the developer's ~/.gitmem
     sandboxHome = mkdtempSync(join(tmpdir(), "gitmem-pro-home-"));
     mcpClient = await createMcpClient({
-      HOME: sandboxHome,
+      HOME: sandboxHome, USERPROFILE: sandboxHome,
       GITMEM_HOME: "",
       GITMEM_DIR: join(sandboxHome, ".gitmem"),
       SUPABASE_URL: container.getConnectionUri(),

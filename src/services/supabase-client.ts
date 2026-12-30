@@ -93,13 +93,30 @@ function storeError(kind: string, status: number, body: string): Error {
   return new Error(`Supabase ${kind} error: ${status} - ${body.slice(0, 200)}`);
 }
 
+const OPERATOR_RE = new RegExp(
+  "^(?:not\\.)?(?:" +
+    "(?:eq|neq|gt|gte|lt|lte|like|ilike|match|imatch|isdistinct|cs|cd|ov|sl|sr|nxl|nxr|adj)\\." +
+    "|is\\.(?:null|not_null|true|false|unknown)$" +
+    "|in\\.\\(" +
+    "|(?:fts|plfts|phfts|wfts)(?:\\(\\w+\\))?\\." +
+    ")"
+);
+
+/**
+ * The filter for directQuery and its relatives, whose callers pass either
+ * PostgREST syntax ("gte.2026-01-01") or a plain value to equal. A dot alone
+ * does not make it syntax: a project can be called "my.app".
+ */
+function toFilter(key: string, value: string): string {
+  if (/^(?:not\.)?(?:or|and)$/.test(key)) return value;
+  return OPERATOR_RE.test(value) ? value : `eq.${value}`;
+}
+
 /**
  * Build a PostgREST equality filter.
  *
- * Always emits an explicit `eq.` / `is.` operator. directQuery() guesses that a
- * value containing "." already carries an operator, which misreads ordinary
- * data such as a title ("Done != Deployed.") or a version ("1.8.0"). Callers of
- * listRecords pass data, never operators, so nothing is guessed here.
+ * Always emits an explicit `eq.` / `is.` operator. Callers of listRecords pass
+ * data, never operators, so nothing is guessed here.
  */
 function toEqualityFilter(value: unknown): string {
   if (value === null || value === undefined) return "is.null";
@@ -197,23 +214,22 @@ export async function directQuery<T = unknown>(
     filters?: Record<string, string>;
     order?: string;
     limit?: number;
+    offset?: number;
   } = {}
 ): Promise<T[]> {
   if (!isConfigured()) {
     throw new Error("Supabase not configured");
   }
 
-  const { select = "*", filters = {}, order, limit } = options;
+  const { select = "*", filters = {}, order, limit, offset } = options;
 
   // Build query URL
   const url = new URL(`${SUPABASE_REST_URL}/${table}`);
   url.searchParams.set("select", select);
 
   // Add filters (PostgREST syntax)
-  // If value already contains an operator (e.g., "in.(...)"), use as-is
-  // Otherwise, prefix with "eq." for equality
   for (const [key, value] of Object.entries(filters)) {
-    const filterValue = value.includes('.') ? value : `eq.${value}`;
+    const filterValue = toFilter(key, value);
     url.searchParams.set(key, filterValue);
   }
 
@@ -225,6 +241,9 @@ export async function directQuery<T = unknown>(
   // Add limit
   if (limit) {
     url.searchParams.set("limit", String(limit));
+  }
+  if (offset) {
+    url.searchParams.set("offset", String(offset));
   }
 
   const response = await fetch(url.toString(), {
@@ -276,7 +295,7 @@ export async function directQueryAll<T = unknown>(
     url.searchParams.set("select", select);
 
     for (const [key, value] of Object.entries(filters)) {
-      const filterValue = value.includes('.') ? value : `eq.${value}`;
+      const filterValue = toFilter(key, value);
       url.searchParams.set(key, filterValue);
     }
 
@@ -452,7 +471,9 @@ export interface PatchResult<T = unknown> {
 export async function directPatch<T = unknown>(
   table: string,
   filters: Record<string, string>,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  /** Columns to answer with. Without it whole rows come back, embeddings included. */
+  select?: string
 ): Promise<PatchResult<T>> {
   if (!isConfigured()) {
     throw new Error("Supabase not configured");
@@ -462,9 +483,10 @@ export async function directPatch<T = unknown>(
 
   // Apply filters (same logic as directQuery)
   for (const [key, value] of Object.entries(filters)) {
-    const filterValue = value.includes(".") ? value : `eq.${value}`;
+    const filterValue = toFilter(key, value);
     url.searchParams.set(key, filterValue);
   }
+  if (select) url.searchParams.set("select", select);
 
   const response = await fetch(url.toString(), {
     method: "PATCH",

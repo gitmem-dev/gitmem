@@ -35,7 +35,7 @@ let home = "";
 async function startServer(store: LocalSupabase, key = store.serviceKey): Promise<McpTestClient> {
   home = mkdtempSync(join(tmpdir(), "gitmem-133-"));
   client = await createMcpClient({
-    HOME: home,
+    HOME: home, USERPROFILE: home,
     GITMEM_HOME: "",
     GITMEM_DIR: join(home, ".gitmem"),
     GITMEM_TIER: "pro",
@@ -52,7 +52,7 @@ async function startServer(store: LocalSupabase, key = store.serviceKey): Promis
     OLLAMA_URL: store.embeddingsUrl,
     GITMEM_OLLAMA_MODEL: "fake",
     GITMEM_EMBEDDING_DIM: "1536",
-    GITMEM_DEFAULT_PROJECT: "grants",
+    GITMEM_PROJECT: "grants",
   });
   return client;
 }

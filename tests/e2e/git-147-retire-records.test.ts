@@ -55,7 +55,7 @@ for (const target of STORES) {
         homes.push(home);
       }
       client = await createMcpClient({
-        HOME: home,
+        HOME: home, USERPROFILE: home,
         GITMEM_HOME: "",
         GITMEM_DIR: join(home, ".gitmem"),
         GITMEM_TIER: store ? "pro" : "free",
@@ -72,7 +72,7 @@ for (const target of STORES) {
         OLLAMA_URL: store?.embeddingsUrl ?? "",
         GITMEM_OLLAMA_MODEL: "fake",
         GITMEM_EMBEDDING_DIM: "1536",
-        GITMEM_DEFAULT_PROJECT: PROJECT,
+        GITMEM_PROJECT: PROJECT,
         ...extra,
       });
       await call("session_start", { project: PROJECT });
@@ -314,6 +314,137 @@ for (const target of STORES) {
       expect(page).not.toContain(`id:${short(ids[2])}`);
 
       expect(await call("list_decisions", { ...window, project: "another-project" })).not.toContain(`id:${short(ids[0])}`);
+    });
+
+    it("retires several in one call, all or none, and undoes them together", async () => {
+      const keep = await learning("puffin lease expires during deploys");
+      const dups = [await learning("puffin lease expires in deploys"), await learning("puffin lease expires while deploying")];
+
+      expect(await call("retire_record", { ids: [dups[0], MISSING_ID], replaced_by: keep })).toMatch(/nothing stored/i);
+      expect((await row("learnings", dups[0])).is_active).toBe(true);
+
+      const text = await call("retire_record", { ids: dups.map(short), replaced_by: short(keep) });
+      const batch = text.match(/batch: "([0-9a-f]{8})"/)?.[1];
+      expect(batch, text).toBeTruthy();
+      for (const id of dups) {
+        expect((await row("learnings", id)).is_active).toBe(false);
+        expect((await linksFor(id))[0].subject).toBe(keep);
+        expect(await recalls(id, "puffin lease expires")).toBe(false);
+      }
+
+      expect(await call("reopen_record", { batch })).toContain("Reopened 2 records");
+      for (const id of dups) {
+        expect((await row("learnings", id)).is_active).toBe(true);
+        expect(await linksFor(id)).toEqual([]);
+        expect(await recalls(id, "puffin lease expires")).toBe(true);
+      }
+    });
+
+    it("an amended decision stays, with the change beside it wherever it is shown", async () => {
+      const old = await decision("lemur billing starts in January");
+      const change = "Starts in March, not January";
+      const next = await decision("lemur billing start moves", { amends: [{ id: short(old), what_changed: change }] });
+      const note = new RegExp(`${short(next)}: ${change}`);
+
+      await freshServer();
+      expect(await call("session_start", { project: PROJECT, force: true })).toMatch(note);
+      const list = await call("list_decisions", { project: PROJECT });
+      expect(list).toContain(`id:${short(old)}`);
+      expect(list).toMatch(note);
+      expect(await call("list_decisions", { id: old })).toContain(`${change} (${short(next)})`);
+      expect(await call("search", { query: "lemur billing january", project: PROJECT })).toMatch(note);
+
+      // The change ends when the decision that made it is retired.
+      await call("retire_record", { id: next, evidence: "back to January" });
+      expect(await call("list_decisions", { id: old })).not.toContain(change);
+      await call("reopen_record", { id: next });
+      expect(await call("list_decisions", { id: old })).toContain(change);
+
+      const before = (await rows("decisions")).length;
+      const scar = await learning("lemur scar");
+      for (const id of [scar, MISSING_ID]) {
+        expect(await call("create_decision", {
+          title: "t", decision: "d", rationale: "r", project: PROJECT, amends: [{ id, what_changed: "x" }],
+        })).toMatch(/nothing was saved/i);
+      }
+      expect(await rows("decisions")).toHaveLength(before);
+    });
+
+    it("suggests duplicates, changes nothing, and the call it gives works", async () => {
+      const project = "compact";
+      const make = (title: string, extra = {}) => learning(title, { project, ...extra });
+      const strong = await make("Narwhal exporter times out on large tables", { severity: "critical" });
+      const weak = await make("Narwhal exporter times out on very large tables", { severity: "low" });
+      const other = await make("Rotate the signing key every quarter");
+      const one = await decision("Quokka reports ship weekly", { project });
+      const two = await decision("Quokka reports ship weekly now", { project });
+      await freshServer();
+      const before = JSON.stringify([await rows("learnings"), await rows("decisions"), await rows("knowledge_triples")]);
+
+      const text = await call("compaction_suggestions", { project });
+
+      expect(text).toContain("2 suggestions");
+      expect(text).toContain(`keep  ${short(strong)}`);
+      expect(text).not.toContain(short(other));
+      expect(text).toContain(short(one));
+      expect(text).toContain(short(two));
+      expect(JSON.stringify([await rows("learnings"), await rows("decisions"), await rows("knowledge_triples")])).toBe(before);
+      expect(await call("compaction_suggestions", { project, kind: "decisions" })).toContain("1 suggestion ");
+      expect(await call("compaction_suggestions", { project: "somewhere-else" })).toContain("Nothing to suggest");
+
+      const [, id, by] = text.match(/retire_record\(id: "([0-9a-f]{8})", replaced_by: "([0-9a-f]{8})"\)/)!;
+      expect([id, by]).toEqual([short(weak), short(strong)]);
+      await call("retire_record", { id, replaced_by: by });
+      expect(await call("compaction_suggestions", { project, kind: "learnings" })).toContain("Nothing to suggest");
+    });
+
+    it.skipIf(target.sql === null)("suggests scars that agents dismissed as out of date, in the agents' words", async () => {
+      const project = "said";
+      const fixed = await learning("Pangolin importer loses the last row", { project });
+      const elsewhere = await learning("Ibex's `tunnel` needs a $TOKEN", { project });
+      const answers = [
+        { id: fixed, plan: "change the pangolin importer", reason: "Already fixed in commit abc1234, which flushes the buffer before closing" },
+        { id: elsewhere, plan: "open the ibex tunnel", reason: "This is about a different project, there is no tunnel in this one" },
+      ];
+      await freshServer();
+      const start = await call("session_start", { project, force: true });
+      const session = start.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)![0];
+      for (const { id, plan, reason } of answers) {
+        // One result: every scar shown has to be answered, or nothing is recorded.
+        expect(await call("recall", { plan, project, match_count: 1, similarity_threshold: 0.05 })).toContain(`id:${short(id)}`);
+        expect(await call("confirm_scars", { confirmations: [{ scar_id: id, decision: "N_A", evidence: reason }] })).toContain("ACCEPTED");
+      }
+      const none = "none";
+      expect(await call("session_close", {
+        session_id: session, close_type: "standard", human_corrections: none,
+        closing_reflection: {
+          what_broke: none, what_took_longer: none, do_differently: none, what_worked: none, wrong_assumption: none,
+          scars_applied: [], institutional_memory_items: none, collaborative_dynamic: none, rapport_notes: none,
+        },
+      })).toContain("COMPLETE");
+      await expect.poll(async () => call("compaction_suggestions", { project }), { timeout: 15_000 }).toContain("2 suggestions");
+      const text = await call("compaction_suggestions", { project });
+      for (const { reason } of answers) expect(text).toContain(reason);
+      expect(text).toContain("fixed or no longer true");
+      expect(text).toContain(`retire_record(id: "${short(fixed)}", evidence:`);
+      expect(text).toContain("did not apply 1x");
+      // Still true somewhere, so it is moved, not retired. No title in the command: shells quote differently.
+      expect(text).toContain(`migrate-project --from "said" --to <that project> --match "${elsewhere}" --dry-run`);
+      expect((await row("learnings", fixed)).is_active).toBe(true);
+    });
+
+    it("pages through the log", async () => {
+      const project = "pages";
+      const ids: string[] = [];
+      for (const n of ["one", "two", "three"]) ids.unshift(await learning(`toucan ${n}`, { project }));
+      const first = await call("log", { project, limit: 2 });
+      expect(first).toContain(`id:${short(ids[0])}`);
+      expect(first).not.toContain(`id:${short(ids[2])}`);
+      expect(first).toContain("More: offset 2");
+      const second = await call("log", { project, limit: 2, offset: 2 });
+      expect(second).toContain(`id:${short(ids[2])}`);
+      expect(second).not.toContain(`id:${short(ids[1])}`);
+      expect(second).not.toContain("More:");
     });
 
     it.skipIf(target.sql === null)("a retired scar also leaves recall when the store does the searching", async () => {

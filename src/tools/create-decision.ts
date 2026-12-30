@@ -8,7 +8,7 @@
  * Performance target: <3000ms
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import * as supabase from "../services/supabase-client.js";
 import { embed, isEmbeddingAvailable } from "../services/embedding.js";
 import { wrapDisplay } from "../services/display-protocol.js";
@@ -17,7 +17,6 @@ import { writeTriplesForDecision } from "../services/triple-writer.js";
 import { getEffectTracker } from "../services/effect-tracker.js";
 import { hasSupabase, getTableName } from "../services/tier.js";
 import { getStorage } from "../services/storage.js";
-import { getProject } from "../services/session-state.js";
 import {
   Timer,
   recordMetrics,
@@ -30,7 +29,8 @@ import type {
 } from "../types/index.js";
 import { writeResult, notStored } from "../services/write-result.js";
 import { refreshCaches } from "./retire-record.js";
-import { findReplaceable, retireReplaced, type StoredRecord } from "../services/record-lifecycle.js";
+import { findAmendable, findReplaceable, retireReplaced, writeAmendments, type StoredRecord } from "../services/record-lifecycle.js";
+import { resolveProject } from "../services/project.js";
 
 /**
  * Execute create_decision tool
@@ -54,13 +54,17 @@ export async function createDecision(
     docs_affected: params.docs_affected || [],
     linear_issue: params.linear_issue || null,
     session_id: params.session_id || null,
-    project: params.project || getProject() || "default",
+    project: resolveProject(params.project),
     created_at: new Date().toISOString(),
   };
 
   let replaced: StoredRecord[] = [];
+  let amended: Awaited<ReturnType<typeof findAmendable>> = [];
+  let checking = "supersedes";
   try {
     replaced = await findReplaceable(params.supersedes ?? [], decisionData.project as string);
+    checking = "amends";
+    amended = await findAmendable(params.amends ?? [], decisionData.project as string);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
@@ -68,7 +72,7 @@ export async function createDecision(
       decision_id: "",
       errors: [message],
       performance: buildPerformanceData("create_decision", timer.stop(), 0),
-      display: wrapDisplay(`Failed to log decision, nothing was saved. supersedes: ${message}`),
+      display: wrapDisplay(`Failed to log decision, nothing was saved. ${checking}: ${message}`),
     };
   }
 
@@ -119,7 +123,7 @@ export async function createDecision(
           docs_affected: params.docs_affected,
           linear_issue: params.linear_issue,
           session_id: params.session_id,
-          project: (params.project || getProject() || "default"),
+          project: resolveProject(params.project),
           agent: getAgentIdentity(),
         })
       );
@@ -138,6 +142,7 @@ export async function createDecision(
     // GIT-147: retire what this decision replaces.
     const retired = await retireReplaced(replaced, decisionId);
     const refreshNote = await refreshCaches(replaced);
+    const amendments = await writeAmendments(amended, decisionId);
 
     const latencyMs = timer.stop();
     const perfData = buildPerformanceData("create_decision", latencyMs, 1, {
@@ -155,7 +160,7 @@ export async function createDecision(
       phase_tag: "decision_capture",
       linear_issue: params.linear_issue,
       metadata: {
-        project: params.project || getProject() || "default",
+        project: resolveProject(params.project),
         alternatives_count: (params.alternatives_considered || []).length,
         write_path: "directUpsert",
       },
@@ -166,7 +171,7 @@ export async function createDecision(
       decision_id: decisionId,
       performance: perfData,
       ...(retired.failed.length > 0 && { not_retired: retired.failed }),
-      display: wrapDisplay([`Decision logged: "${params.title}"`, `ID: ${decisionId}`, ...retired.lines].join("\n") + refreshNote),
+      display: wrapDisplay([`Decision logged: "${params.title}"`, `ID: ${decisionId}`, ...retired.lines, ...amendments].join("\n") + refreshNote),
     };
   } catch (error) {
     console.error("[create_decision] Failed:", error);

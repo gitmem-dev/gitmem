@@ -71,7 +71,7 @@ Restart Claude Code or Cursor so the MCP server picks up the pro configuration.
 
 You don't have to paste secrets into a terminal. The activate command resolves credentials in this order:
 
-1. **Environment variables** — set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY` before running activate
+1. **Environment variables** — set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY` before running activate, or their `_FILE` variables (see [Reading credentials from files](#reading-credentials-from-files))
 2. **Config file** — edit `.gitmem/config.json` directly with `supabase_url`, `supabase_key`, `openrouter_key` fields
 3. **Interactive prompt** — if running in a terminal, activate will prompt for any missing values
 
@@ -105,6 +105,29 @@ OpenRouter key and, if `activate` applied the schema over `DATABASE_URL`, that c
   `npx gitmem-mcp deactivate --keys-only`, which removes them and keeps this machine registered with the license
   server (see [Deactivation](#deactivation)).
 
+### Reading credentials from files
+
+`GITMEM_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (and its older name `SUPABASE_KEY`), `OPENROUTER_API_KEY`
+and `OPENAI_API_KEY` can each come from a file, such as a Docker or Kubernetes secret. Add `_FILE` to the name and give
+the file's absolute path:
+
+    export SUPABASE_SERVICE_ROLE_KEY_FILE="/run/secrets/supabase-key"
+
+- The order is the variable itself, then the file, then `config.json`. If `SUPABASE_SERVICE_ROLE_KEY` or its `_FILE` is
+  set, neither form of `SUPABASE_KEY` is looked at.
+- The file holds the value and nothing else; spaces and line breaks around it are ignored. The one for `SUPABASE_URL` has
+  to hold an `http` or `https` URL without a username or password.
+- A file that is missing, unreadable, empty or has more in it makes the credential count as not set. gitmem does not go
+  on to `config.json` or the older name, because it would then run with a key you did not mean it to use. One line in the
+  server log names the variable and the reason, never the contents or the path. `health` and `gitmem check` report it,
+  and `activate` stops before it sends or saves anything.
+- With `SUPABASE_URL_FILE` unusable and no license key, gitmem runs as the free tier and saves to local files until you
+  fix it, the same as with `SUPABASE_URL` unset. `health` then shows the write path as NOT OK.
+- Files are read once, when gitmem starts. Restart your editor after rotating a key.
+- `activate` uses values from files but never saves them to `config.json`, with or without `--no-save-keys`. Keep the
+  variables set for every process that runs gitmem. In an `env` block of an MCP client configuration file they are safe:
+  they hold paths, not keys.
+
 ## Routing OpenRouter calls through a proxy or gateway
 
 Set `OPENROUTER_BASE_URL` to send every OpenRouter request (embeddings, transcript embeddings, variant generation and
@@ -126,6 +149,9 @@ Set `OPENROUTER_BASE_URL` to send every OpenRouter request (embeddings, transcri
   refused with a warning, and gitmem makes no OpenRouter calls until it is fixed. It never falls back to openrouter.ai.
 - gitmem reads it once when it starts; restart your editor after changing it.
 - The model name is unchanged (`openai/text-embedding-3-small`), so the endpoint has to accept it.
+
+If you use OpenAI directly, `OPENAI_BASE_URL` does the same for `/embeddings` and `/models`, with the same rules. The
+default is `https://api.openai.com/v1`. Other tools use this name too: if it is already set for one of them, gitmem uses it.
 
 ## Routing Supabase calls and the license check through a gateway
 
@@ -243,6 +269,7 @@ All tools work in both free and pro tiers. In free tier, data is stored locally 
 | `create_decision` | Log a decision with rationale and alternatives |
 | `retire_record` | Take a scar or decision out of recall and session start: replaced, fixed, or no longer true |
 | `reopen_record` | Undo that |
+| `compaction_suggestions` | List duplicates and out-of-date records to review. Changes nothing |
 | `record_scar_usage` | Track when a scar was surfaced and how it was applied |
 
 ### Retrieval
@@ -390,6 +417,6 @@ Verify your `SUPABASE_URL` ends with `.supabase.co` (or is your gateway's addres
 ### Recall returns no results
 
 Recall uses semantic search via embeddings. Make sure:
-- `OPENROUTER_API_KEY` is set (or `OPENAI_API_KEY`)
+- `OPENROUTER_API_KEY` is set (or `OPENAI_API_KEY`), or its `_FILE` variable. The `health` tool shows the embedding provider in use, or why embeddings are off
 - You've created at least one learning with `create_learning`
 - The learning has a description long enough to generate a meaningful embedding

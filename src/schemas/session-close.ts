@@ -3,7 +3,7 @@
  */
 
 import { z } from "zod";
-import { CloseTypeSchema, ProjectSchema, ReferenceTypeSchema, ISOTimestampSchema, SessionIdSchema } from "./common.js";
+import { CloseTypeSchema, ProjectSchema, ReferenceTypeSchema, ISOTimestampSchema, SessionIdSchema, UUIDSchema } from "./common.js";
 import { ThreadObjectSchema } from "./thread.js";
 
 /**
@@ -65,7 +65,7 @@ export const ScarUsageEntrySchema = z.object({
   reference_type: ReferenceTypeSchema,
   reference_context: z.string(),
   execution_successful: z.boolean().optional(),
-  variant_id: z.string().uuid().optional(),
+  variant_id: UUIDSchema.optional(),
 });
 
 export type ScarUsageEntry = z.infer<typeof ScarUsageEntrySchema>;
@@ -98,7 +98,7 @@ export const SessionCloseParamsSchema = z.object({
   decisions: z.array(SessionDecisionSchema).optional(),
   open_threads: z.array(z.union([z.string(), ThreadObjectSchema])).optional(),
   project_state: z.string().optional(),
-  learnings_created: z.array(z.union([z.string(), z.record(z.unknown())])).optional(),
+  learnings_created: z.array(z.union([z.string(), z.record(z.string(), z.unknown())])).optional(),
   linear_issue: z.string().optional(),
   ceremony_duration_ms: z.number().nonnegative().optional(),
   scars_to_record: z.array(ScarUsageEntrySchema).optional(),
@@ -121,7 +121,7 @@ export function validateSessionCloseParams(params: unknown): {
   const result = SessionCloseParamsSchema.safeParse(params);
 
   if (!result.success) {
-    const errors = result.error.errors.map((e) => `${e.path.join(".")}: ${e.message}`);
+    const errors = result.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`);
     return { success: false, error: errors.join("; ") };
   }
 

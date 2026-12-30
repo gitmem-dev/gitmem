@@ -25,7 +25,7 @@ let legacy: string;
 function run(cmd: string, args: string[], input = "") {
   const r = spawnSync(cmd, args, {
     cwd: repo, input, encoding: "utf-8", timeout: 60_000,
-    env: { PATH: process.env.PATH!, HOME: home, NO_COLOR: "1", GITMEM_TIER: "free", GITMEM_ENABLED: "1", GITMEM_LEGACY_STATE_PARENT: legacy },
+    env: { PATH: process.env.PATH!, HOME: home, USERPROFILE: home, NO_COLOR: "1", GITMEM_TIER: "free", GITMEM_ENABLED: "1", GITMEM_LEGACY_STATE_PARENT: legacy },
   });
   return r.stdout + r.stderr;
 }

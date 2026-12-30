@@ -8,7 +8,7 @@
  * Performance target: <3000ms
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import * as supabase from "../services/supabase-client.js";
 import { embed, isEmbeddingAvailable } from "../services/embedding.js";
 import { getAgentIdentity } from "../services/agent-detection.js";
@@ -21,7 +21,6 @@ import { hasSupabase, hasVariants, getTableName } from "../services/tier.js";
 import { getStorage } from "../services/storage.js";
 import { getCache } from "../services/cache.js";
 import { findReplaceable, retireReplaced, type StoredRecord } from "../services/record-lifecycle.js";
-import { getProject } from "../services/session-state.js";
 import {
   Timer,
   recordMetrics,
@@ -35,6 +34,7 @@ import type {
   ComponentPerformance,
 } from "../types/index.js";
 import { writeResult, notStored } from "../services/write-result.js";
+import { resolveProject } from "../services/project.js";
 
 /**
  * Validate scar-specific requirements
@@ -99,7 +99,7 @@ export async function createLearning(
   }
 
   const learningId = uuidv4();
-  const learningProject = params.project || getProject() || "default";
+  const learningProject = resolveProject(params.project);
 
   // GIT-147: check what it replaces before anything is written.
   let replaced: StoredRecord[] = [];
@@ -238,7 +238,7 @@ export async function createLearning(
       }
 
       console.error(`[create_learning] Attempting directUpsert for learning ${learningId}`);
-      console.error(`[create_learning] Learning type: ${params.learning_type}, Project: ${params.project || getProject() || "default"}`);
+      console.error(`[create_learning] Learning type: ${params.learning_type}, Project: ${resolveProject(params.project)}`);
 
       // Write directly to Supabase REST API (bypasses ww-mcp)
       const upsertStart = Date.now();
@@ -273,7 +273,7 @@ export async function createLearning(
           source_linear_issue: params.source_linear_issue,
           persona_name: agentIdentity,
           domain: params.domain,
-          project: (params.project || getProject() || "default"),
+          project: resolveProject(params.project),
         })
       );
 
@@ -303,7 +303,7 @@ export async function createLearning(
       // GIT-118: awaited and reported. It was fire-and-forget, and a failed
       // reload emptied the index while create_learning said nothing. The
       // learning itself is saved either way; only recall's view of it waits.
-      const project = (params.project || getProject() || "default") as Project;
+      const project = resolveProject(params.project);
       try {
         const refreshed = await refreshIndexAfterWrite(project);
         if (!refreshed.success) indexNotRefreshed = refreshed.error ?? "reload failed";
@@ -339,7 +339,7 @@ export async function createLearning(
       phase_tag: "learning_capture",
       metadata: {
         learning_type: params.learning_type,
-        project: params.project || getProject() || "default",
+        project: resolveProject(params.project),
         embedding_generated: embeddingGenerated,
         write_path: "directUpsert",
       },

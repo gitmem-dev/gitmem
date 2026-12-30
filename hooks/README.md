@@ -31,6 +31,9 @@ Removes the plugin, cleans up settings and temp state.
 
 - **gitmem MCP server** configured in `.mcp.json` or via `--mcp-config`
 - `bash` (scripts are pure bash — no Python dependency)
+- On Windows: Git Bash, and `node` on the PATH. There the hooks cannot tell which client runs them, so two clients that
+  use the same store at once share the recall check. To keep them apart, set `GITMEM_CLIENT_PID` to a different number
+  for each client, for both its MCP server and its hooks.
 
 ## How It Works
 

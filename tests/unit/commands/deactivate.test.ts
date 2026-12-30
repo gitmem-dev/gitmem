@@ -63,6 +63,22 @@ describe("deactivate command", () => {
     expect(urls).toEqual(["https://cjptxyezuxdiinufgrrm.supabase.co/rest/v1/rpc/gitmem_deactivate_device"]);
   });
 
+  it("changes nothing when the license key file is unusable, so the device can still be released (GIT-141)", async () => {
+    const saved = JSON.stringify({ api_key: "gitmem_pro_abc123", supabase_key: "k" });
+    fs.writeFileSync(path.join(TEST_DIR, "config.json"), saved);
+    vi.stubEnv("GITMEM_API_KEY_FILE", path.join(TEST_DIR, "missing"));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("process.exit called");
+    }) as never);
+
+    await expect(main([])).rejects.toThrow("process.exit called");
+
+    expect(errors.mock.calls.flat().join("\n")).toContain("GITMEM_API_KEY_FILE is set but not usable");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fs.readFileSync(path.join(TEST_DIR, "config.json"), "utf-8")).toBe(saved);
+  });
+
   it.skipIf(process.platform === "win32")("tightens a 0644 config.json and says so (AC-15.1)", async () => {
     const configPath = path.join(TEST_DIR, "config.json");
     fs.writeFileSync(

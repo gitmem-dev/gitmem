@@ -6,6 +6,7 @@
  */
 
 import { createRequire } from "module";
+import { configuredProject, resolveProject } from "./services/project.js";
 const require = createRequire(import.meta.url);
 const pkg = require("../package.json") as { version: string };
 
@@ -54,7 +55,9 @@ import type { ArchiveLearningParams } from "./tools/archive-learning.js";
 import { retireRecord, reopenRecord } from "./tools/retire-record.js";
 import type { RetireRecordParams, ReopenRecordParams } from "./schemas/retire-record.js";
 import { listDecisions } from "./tools/list-decisions.js";
+import { compactionSuggestions } from "./tools/compaction-suggestions.js";
 import type { ListDecisionsParams } from "./schemas/list-decisions.js";
+import type { CompactionSuggestionsParams } from "./schemas/compaction-suggestions.js";
 import { contributeFeedback } from "./tools/contribute-feedback.js";
 import type { ContributeFeedbackParams } from "./schemas/contribute-feedback.js";
 import { indexDocs } from "./tools/index-docs.js";
@@ -72,7 +75,6 @@ import {
 import { checkWritePathWithTimeout, getLastWritePathVerdict, formatWritePathLine } from "./services/write-health.js";
 import { getEffectTracker } from "./services/effect-tracker.js";
 import { brand, displayFooter, quietDescription } from "./services/display-protocol.js";
-import { getProject } from "./services/session-state.js";
 import { checkEnforcement } from "./services/enforcement.js";
 import {
   getTier,
@@ -82,7 +84,8 @@ import {
   hasBatchOperations,
   hasTranscripts,
 } from "./services/tier.js";
-import { getLicenseKey, validateLicense } from "./services/license.js";
+import { getLicenseKey, unusableSecretFiles, validateLicense } from "./services/license.js";
+import { formatEmbeddingLine, getEmbeddingState } from "./services/embedding.js";
 import { getInstallId } from "./services/gitmem-dir.js";
 import { getRegisteredTools } from "./tools/definitions.js";
 import { validateToolArgs } from "./schemas/registry.js";
@@ -299,6 +302,9 @@ export function createServer(): Server {
         case "list_decisions":
           result = await listDecisions(toolArgs as unknown as ListDecisionsParams);
           break;
+        case "compaction_suggestions":
+          result = await compactionSuggestions(toolArgs as unknown as CompactionSuggestionsParams);
+          break;
         case "contribute_feedback":
         case "gitmem-fb":
         case "gm-feedback":
@@ -331,6 +337,7 @@ export function createServer(): Server {
             { alias: "retire_record", full: "retire_record", description: "Retire a learning or decision (replaced or resolved)" },
             { alias: "reopen_record", full: "reopen_record", description: "Bring a retired learning or decision back" },
             { alias: "list_decisions", full: "list_decisions", description: "Read decisions by project, date, text or ID" },
+            { alias: "compaction_suggestions", full: "compaction_suggestions", description: "Suggest duplicates and out-of-date records to retire (changes nothing)" },
             { alias: "gitmem-graph", full: "graph_traverse", description: "Traverse knowledge graph over institutional memory" },
             { alias: "gitmem-fb", full: "contribute_feedback", description: "Submit feedback about gitmem (10/session limit)" },
             { alias: "gitmem-idx", full: "index_docs", description: "Index markdown docs for semantic search" },
@@ -392,10 +399,18 @@ export function createServer(): Server {
           // GIT-102: the startup write-path verdict, including "timed out,
           // durability UNVERIFIED" — previously visible only on stderr, if at all.
           const writePath = getLastWritePathVerdict();
+          const embedding = getEmbeddingState();
+          const secretFiles = unusableSecretFiles();
+          const lines = [formatWritePathLine(writePath), formatEmbeddingLine(embedding)];
+          if (secretFiles.length > 0) {
+            lines.push(`Secret files: ${secretFiles.join(", ")} not usable (NOT OK). The server log says why; fix and restart`);
+          }
           result = {
             ...report,
             write_path: writePath,
-            text: `${formatWritePathLine(writePath)}\n\n${summary || "No tracked effects this session."}`,
+            embedding,
+            unusable_secret_files: secretFiles,
+            text: `${lines.join("\n")}\n\n${summary || "No tracked effects this session."}`,
           };
           break;
         }
@@ -410,17 +425,17 @@ export function createServer(): Server {
         // Cache management tools
         case "gitmem-cache-status":
         case "gm-cache-s":
-          result = getCacheStatus((toolArgs.project as Project) || getProject() as Project || "default");
+          result = getCacheStatus(resolveProject(toolArgs.project as Project));
           break;
 
         case "gitmem-cache-health":
         case "gm-cache-h":
-          result = await checkCacheHealth((toolArgs.project as Project) || getProject() as Project || "default");
+          result = await checkCacheHealth(resolveProject(toolArgs.project as Project));
           break;
 
         case "gitmem-cache-flush":
         case "gm-cache-f":
-          result = await flushCache((toolArgs.project as Project) || getProject() as Project || "default");
+          result = await flushCache(resolveProject(toolArgs.project as Project));
           break;
 
         // Doc indexing and search
@@ -554,7 +569,7 @@ export async function runServer(): Promise<void> {
     // Pro/Dev: Initialize local vector search in background (non-blocking)
     // This loads scars with embeddings directly from Supabase REST API
     console.error("[gitmem] Starting background cache initialization...");
-    const warmupProject = process.env.GITMEM_DEFAULT_PROJECT || "default";
+    const warmupProject = configuredProject().project;
     startBackgroundInit(warmupProject);
 
     console.error("[gitmem] Server ready | Cache loading in background");

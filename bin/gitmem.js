@@ -58,6 +58,7 @@ Other commands:
   npx gitmem-mcp migrate-root      Copy a project-scoped .gitmem into ~/.gitmem
   npx gitmem-mcp migrate-root --dry-run   Show what would be copied
   npx gitmem-mcp migrate-root --dismiss   Leave it out and stop the notice about it
+  npx gitmem-mcp migrate-project --from <a> --to <b>   Move records to another project (--help for options)
   npx gitmem-mcp check --full      Full diagnostic with benchmarks
   npx gitmem-mcp install-hooks     Install hooks (standalone)
   npx gitmem-mcp uninstall-hooks   Remove hooks (standalone)
@@ -69,7 +70,7 @@ Other commands:
 
 Options:
   --client <claude|cursor>   Target IDE (auto-detected if not specified)
-  --project <name>           Set project namespace
+  --project <name>           Name this repo's project (otherwise its folder name, on a new install)
   --yes / -y                 Accept all defaults (non-interactive)
   --dry-run                  Show what would change without writing files
 
@@ -81,6 +82,8 @@ Pro Tier (with Supabase):
   1. Create free Supabase project → database.new
   2. npx gitmem-mcp setup   (copy SQL → Supabase SQL Editor)
   3. Set SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY env vars
+     (to keep a key in a file, add _FILE to the name and give the file's path; this also
+     works for GITMEM_API_KEY, OPENROUTER_API_KEY and OPENAI_API_KEY)
   4. npx gitmem-mcp init    (auto-detects pro tier)
   5. Start coding — memory is active!
 `);
@@ -102,8 +105,17 @@ async function cmdSetup() {
 }
 
 async function cmdInit() {
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // Environment variables or their _FILE variables, read as the server reads them.
+  const { findSecretInEnv, unusableSecretFiles } = await import("../dist/services/license.js");
+  const unusable = unusableSecretFiles().filter((name) => name.startsWith("SUPABASE_"));
+  if (unusable.length > 0) {
+    console.error(`Error: ${unusable.join(", ")} is set but not usable (see the warning above). Nothing was changed.`);
+    process.exit(1);
+  }
+  const supabaseUrl = findSecretInEnv("SUPABASE_URL").value;
+  const key = findSecretInEnv("SUPABASE_SERVICE_ROLE_KEY");
+  // This command has never taken the older name SUPABASE_KEY.
+  const supabaseKey = key.variable === "SUPABASE_KEY" ? "" : key.value;
 
   // Parse --project flag
   const projectIdx = process.argv.indexOf("--project");
@@ -311,9 +323,8 @@ async function cmdInit() {
 }
 
 function cmdConfigure() {
-  const supabaseUrl = process.env.SUPABASE_URL;
-
-  if (!supabaseUrl) {
+  // Which template to print; no value and no file is read.
+  if (!process.env.SUPABASE_URL && !process.env.SUPABASE_URL_FILE) {
     // Free tier config — no env vars needed
     const config = {
       mcpServers: {
@@ -360,6 +371,9 @@ function cmdConfigure() {
     console.log("Alternative embedding providers:");
     console.log("  OPENROUTER_API_KEY=sk-or-...  (instead of OPENAI_API_KEY)");
     console.log("  OLLAMA_URL=http://localhost:11434  (local, no API key needed)");
+    console.log("");
+    console.log("To keep a key out of this file, add _FILE to its name and give the path of a file that holds it:");
+    console.log("  SUPABASE_SERVICE_ROLE_KEY_FILE=/run/secrets/supabase-key");
   }
 }
 
@@ -900,6 +914,9 @@ switch (command) {
     break;
   case "migrate-root":
     import("../dist/commands/migrate-root.js").then((m) => m.main(process.argv.slice(3)));
+    break;
+  case "migrate-project":
+    import("../dist/commands/migrate-project.js").then((m) => m.main(process.argv.slice(3)));
     break;
   case "install-hooks":
     cmdInstallHooks();

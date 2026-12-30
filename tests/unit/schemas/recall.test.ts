@@ -55,7 +55,7 @@ describe("RecallParamsSchema", () => {
     it("rejects empty plan", () => {
       const result = RecallParamsSchema.safeParse({ plan: "" });
       expect(result.success).toBe(false);
-      expect(result.error?.errors[0].message).toContain("plan is required");
+      expect(result.error?.issues[0].message).toContain("plan is required");
     });
   });
 

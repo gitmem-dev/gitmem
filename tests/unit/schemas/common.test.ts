@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { z } from "zod";
 import {
   ProjectSchema,
   AgentIdentitySchema,
@@ -16,6 +17,10 @@ import {
   PositiveIntSchema,
   NonNegativeIntSchema,
 } from "../../../src/schemas/common.js";
+import { ActiveSessionsRegistrySchema } from "../../../src/schemas/active-sessions.js";
+import { RecallParamsSchema } from "../../../src/schemas/recall.js";
+import { SearchParamsSchema } from "../../../src/schemas/search.js";
+import { SessionStartParamsSchema } from "../../../src/schemas/session-start.js";
 
 describe("ProjectSchema", () => {
   it("accepts default", () => {
@@ -192,5 +197,36 @@ describe("NonNegativeIntSchema", () => {
 
   it("rejects float", () => {
     expect(NonNegativeIntSchema.safeParse(3.5).success).toBe(false);
+  });
+});
+
+/**
+ * GIT-146: zod 4 changed two things that compile cleanly and would have hurt.
+ */
+describe("behaviour kept across the move to zod 4", () => {
+  // zod 4 fills in a default even inside .optional(). Every tool call without a
+  // project would then have asked for "default", over the configured project.
+  it("does not invent a project when the caller gave none", () => {
+    expect(z.object({ project: ProjectSchema.optional() }).parse({})).toEqual({});
+    for (const schema of [RecallParamsSchema, SessionStartParamsSchema, SearchParamsSchema]) {
+      const parsed = schema.safeParse({ plan: "x", query: "x" });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data).not.toHaveProperty("project");
+    }
+  });
+
+  // zod 4's uuid() checks version and variant bits. One such id in
+  // active-sessions.json would make the whole registry unreadable.
+  it("still accepts an id whose version and variant bits are not RFC 9562", () => {
+    const id = "11111111-1111-1111-1111-111111111111";
+    expect(UUIDSchema.safeParse(id).success).toBe(true);
+    expect(UUIDSchema.safeParse("not-an-id").success).toBe(false);
+    const registry = {
+      sessions: [{ session_id: id, agent: "cli", started_at: "2026-12-30T00:00:00Z", hostname: "h", pid: 1 }],
+    };
+    const parsed = ActiveSessionsRegistrySchema.safeParse(registry);
+    expect(parsed.success).toBe(true);
+    // A registry entry written without a project is still read as "default".
+    expect(parsed.data?.sessions[0].project).toBe("default");
   });
 });

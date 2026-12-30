@@ -62,6 +62,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
 import { getGitmemDir } from "./gitmem-dir.js";
+import { replaceFileSync } from "./windows-files.js";
 
 /** Bump when the on-disk shape changes; an older file is then a miss. */
 export const VECTOR_CACHE_FORMAT = 1;
@@ -240,7 +241,7 @@ export function writeVectorCache<T>(storeKey: string, fingerprint: StoreFingerpr
       rows,
     };
     fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    replaceFileSync(tmp, file);
     return true;
   } catch (error) {
     console.error("[vector-cache] Failed to write cache (non-fatal):", error instanceof Error ? error.message : error);

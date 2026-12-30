@@ -183,6 +183,8 @@ export interface RecentDecision {
   title: string;
   decision: string;
   date: string;
+  /** GIT-147: what later decisions changed in it. */
+  amended?: string[];
 }
 
 export interface RecentWin {
@@ -218,6 +220,8 @@ export interface SessionStartResult {
    * The display names it, so the caller can see which namespace it is in.
    */
   project_from_resumed_session?: boolean;
+  /** GIT-144: nothing named a project, so the session is in "default" */
+  project_unnamed?: boolean;
   /** Whether this result is from a mid-session refresh (no new session created) */
   refreshed?: boolean;
   /** Message explaining session state */
@@ -397,6 +401,8 @@ export interface CreateDecisionParams {
   project?: Project;
   /** GIT-147: ids of the records this one replaces. */
   supersedes?: string[];
+  /** GIT-147: decisions this one changes in part. They stay in force. */
+  amends?: Array<{ id: string; what_changed: string }>;
 }
 
 export interface CreateDecisionResult extends WriteResult {

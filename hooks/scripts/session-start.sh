@@ -47,11 +47,13 @@ check_config_for_gitmem() {
         RESULT=$(node -e "
             const fs = require('fs');
             try {
-                const cfg = JSON.parse(fs.readFileSync('$FILE', 'utf8'));
+                // GIT-136: an argument, because Git Bash turns /c/Users/me into
+                // C:/Users/me there and not inside this text.
+                const cfg = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
                 const s = cfg.mcpServers || {};
                 process.stdout.write((s.gitmem || s['gitmem-mcp']) ? 'true' : 'false');
             } catch(e) { process.stdout.write('false'); }
-        " 2>/dev/null)
+        " "$FILE" 2>/dev/null)
         [ "$RESULT" = "true" ] && return 0
     fi
     return 1
@@ -207,25 +209,16 @@ if [ "$GITMEM_DETECTED" = "true" ]; then
     # NOTE: ToolSearch (tengu_mcp_tool_search) was removed. MCP tools load
     # eagerly now — no deferral step needed. Just call session_start directly.
     #
-    # Read project from .gitmem/config.json if available.
-    # Fallback: let session_start default (reads config.json server-side too).
-    # GIT-115: this is the repo's config.json, not the store's; it stays in the
-    # repo so each repo keeps its own project. node when jq is absent.
-    GITMEM_PROJECT=""
-    if [ -f ".gitmem/config.json" ]; then
-        if command -v jq &>/dev/null; then
-            GITMEM_PROJECT=$(jq -r '.project // empty' .gitmem/config.json 2>/dev/null || true)
-        elif command -v node &>/dev/null; then
-            GITMEM_PROJECT=$(node -e "try{const p=JSON.parse(require('fs').readFileSync('.gitmem/config.json','utf8')).project;if(typeof p==='string')process.stdout.write(p)}catch(e){}" 2>/dev/null || true)
-        fi
-    fi
+    # GIT-144: name the project only where GITMEM_PROJECT or the repo does.
+    # Otherwise session_start decides: it also knows the store's own setting.
+    PROJECT=$(gitmem_project)
 
-    if [ -n "$GITMEM_PROJECT" ]; then
-        echo "[$(date)] Project from config: ${GITMEM_PROJECT}" >> "$PLUGIN_LOG" 2>/dev/null || true
+    if [ -n "$PROJECT" ]; then
+        echo "[$(date)] Project: ${PROJECT}" >> "$PLUGIN_LOG" 2>/dev/null || true
         cat <<HOOK_MSG
 SESSION START — ACTIVE
 
-Call mcp__gitmem__session_start(project: "${GITMEM_PROJECT}") as your FIRST tool call.
+Call mcp__gitmem__session_start(project: "$(gitmem_json_escape "$PROJECT")") as your FIRST tool call.
 HOOK_MSG
     else
         cat <<'HOOK_MSG'

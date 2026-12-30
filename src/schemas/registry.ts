@@ -28,6 +28,7 @@ import { ContributeFeedbackParamsSchema } from "./contribute-feedback.js";
 import { ArchiveLearningParamsSchema } from "./archive-learning.js";
 import { RetireRecordParamsSchema, ReopenRecordParamsSchema } from "./retire-record.js";
 import { ListDecisionsParamsSchema } from "./list-decisions.js";
+import { CompactionSuggestionsParamsSchema } from "./compaction-suggestions.js";
 
 /**
  * Map of canonical tool names → Zod schemas.
@@ -56,6 +57,7 @@ const TOOL_SCHEMAS: Record<string, ZodSchema> = {
   retire_record: RetireRecordParamsSchema,
   reopen_record: ReopenRecordParamsSchema,
   list_decisions: ListDecisionsParamsSchema,
+  compaction_suggestions: CompactionSuggestionsParamsSchema,
 };
 
 /**
@@ -174,7 +176,7 @@ export function validateToolArgs(name: string, args: Record<string, unknown>): s
     return null;
   }
 
-  const errors = result.error.errors.map(
+  const errors = result.error.issues.map(
     (e) => `${e.path.length > 0 ? e.path.join(".") + ": " : ""}${e.message}`
   );
   return `Invalid parameters for ${canonical}: ${errors.join("; ")}`;

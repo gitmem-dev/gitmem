@@ -25,6 +25,11 @@ set -e
 # Read hook input from stdin
 HOOK_INPUT=$(cat -)
 
+# GIT-136: jq on Windows ends its lines with \r\n, and the \r stayed in every value.
+case "${OSTYPE:-}" in
+    msys*|cygwin*) if command -v jq >/dev/null 2>&1; then jq() { (set -o pipefail; command jq "$@" | tr -d '\r'); }; fi ;;
+esac
+
 # Extract tool name
 TOOL_NAME=""
 if command -v jq &>/dev/null; then

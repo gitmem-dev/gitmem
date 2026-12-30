@@ -7,7 +7,7 @@
 
 /** Regex patterns for sensitive data (subset of anonymizer patterns) */
 const PATTERNS = {
-  HOME_PATH: /(?:\/Users\/[^\/\s]+|\/home\/[^\/\s]+|C:\\Users\\[^\\]+)/gi,
+  HOME_PATH: /(?:\/Users\/[^\/\s]+|\/home\/[^\/\s]+|[A-Z]:\\Users\\[^\\]+)/gi,
   EMAIL: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g,
   API_KEY: /(?:sk|pk)[_-](?:test|live|or)?[_-]?[a-zA-Z0-9]{10,}/gi,
   JWT: /eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]*/g,

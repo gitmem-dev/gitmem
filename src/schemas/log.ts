@@ -3,13 +3,14 @@
  */
 
 import { z } from "zod";
-import { ProjectSchema, ScarSeveritySchema, LearningTypeSchema, PositiveIntSchema } from "./common.js";
+import { ProjectSchema, ScarSeveritySchema, LearningTypeSchema, PositiveIntSchema, NonNegativeIntSchema } from "./common.js";
 
 /**
  * Log parameters schema
  */
 export const LogParamsSchema = z.object({
   limit: PositiveIntSchema.optional(),
+  offset: NonNegativeIntSchema.optional(),
   project: ProjectSchema.optional(),
   learning_type: LearningTypeSchema.optional(),
   severity: ScarSeveritySchema.optional(),
@@ -32,6 +33,6 @@ export function validateLogParams(params: unknown): {
     return { success: true, data: result.data };
   }
 
-  const errors = result.error.errors.map((e) => `${e.path.join(".")}: ${e.message}`);
+  const errors = result.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`);
   return { success: false, error: errors.join("; ") };
 }

@@ -40,8 +40,11 @@ async function probe(table: string, columns: string[]): Promise<"present" | "mis
 
 /**
  * Return the subset of `candidates` that exist as columns of `table` in this store.
+ *
+ * `mustKnow`: throw when the store did not answer. For reading, where leaving
+ * out a column that does exist changes the result.
  */
-export async function supportedColumns(table: string, candidates: string[]): Promise<Set<string>> {
+export async function supportedColumns(table: string, candidates: string[], mustKnow = false): Promise<Set<string>> {
   const unique = [...new Set(candidates)];
   const unresolved = unique.filter((c) => !known.has(`${table}.${c}`));
 
@@ -57,6 +60,9 @@ export async function supportedColumns(table: string, candidates: string[]): Pro
       }
     }
     // "unknown": leave uncached; treated as absent below.
+    if (mustKnow && unresolved.some((c) => !known.has(`${table}.${c}`))) {
+      throw new Error(`The store did not answer which columns ${table} has. Try again.`);
+    }
   }
 
   return new Set(unique.filter((c) => known.get(`${table}.${c}`) === true));

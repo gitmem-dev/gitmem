@@ -6,7 +6,7 @@
  * the store being read was announced as "Memory store found but NOT being
  * read". Any symlink in either path does the same.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi, type TestContext } from "vitest";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -27,6 +27,16 @@ function liveStore(dir: string): string {
   return g;
 }
 
+/** Link a directory, or skip the test: Windows refuses symlinks without admin rights or developer mode. */
+function symlinkOrSkip(ctx: TestContext, target: string, link: string): void {
+  try {
+    fs.symlinkSync(target, link, "dir");
+  } catch (e) {
+    if (process.platform === "win32" && (e as NodeJS.ErrnoException).code === "EPERM") ctx.skip();
+    throw e;
+  }
+}
+
 beforeEach(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "gitmem-git107-")));
   delete process.env.GITMEM_DIR;
@@ -43,12 +53,12 @@ afterEach(() => {
 });
 
 describe("GIT-107: root comparison survives symlinks", () => {
-  it("home reached through a symlink is not reported as a stranded store", () => {
+  it("home reached through a symlink is not reported as a stranded store", (ctx) => {
     const real = path.join(tmp, "real-home");
     fs.mkdirSync(real);
     liveStore(real); // the store gitmem reads
     const link = path.join(tmp, "link-home");
-    fs.symlinkSync(real, link, "dir");
+    symlinkOrSkip(ctx, real, link);
 
     process.env.GITMEM_HOME = link;                         // home spelled via the symlink
     vi.spyOn(process, "cwd").mockReturnValue(path.join(real, "work")); // cwd spelled resolved
@@ -77,11 +87,11 @@ describe("GIT-107: root comparison survives symlinks", () => {
     expect(findStrandedProjectRoots()).not.toContain(store);
   });
 
-  it("sameDirectory: symlinks, trailing slashes, dot segments and not-yet-existing leaves", () => {
+  it("sameDirectory: symlinks, trailing slashes, dot segments and not-yet-existing leaves", (ctx) => {
     const real = path.join(tmp, "r");
     fs.mkdirSync(real);
     const link = path.join(tmp, "l");
-    fs.symlinkSync(real, link, "dir");
+    symlinkOrSkip(ctx, real, link);
 
     expect(sameDirectory(link, real)).toBe(true);
     expect(sameDirectory(`${real}/`, path.join(real, ".", "."))).toBe(true);

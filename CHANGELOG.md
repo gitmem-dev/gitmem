@@ -16,13 +16,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the prompt hook follow the same rule; `search` does not. (OD-684)
 - **`confirm_scars` says when it did not record what you sent**, and why, instead of "No recall-surfaced scars to
   confirm". (OD-684)
+- **`init` names a new repo after its folder**, so its records do not mix with other repos' in `default`. It says so, and
+  `--project <name>` picks another name. Nothing changes if you already have records in `default`, or on Pro. (GIT-144)
+- **`session_start` says when nothing names a project**, in one line with the fix. (GIT-144)
 
 ### Added
 
+- **Move records from one project to another** with `npx gitmem-mcp migrate-project --from default --to my-api`. It moves
+  learnings, decisions, sessions, threads and the links between them, on free and Pro. `--dry-run` shows what would move,
+  `--match <text>` moves only part of it, and `--undo <file>` takes a move back. The counts it prints are read back from
+  the store. (GIT-140)
+- **Name the project once with `GITMEM_PROJECT`.** Sub-agents and containers inherit it. The docs used to name
+  `GITMEM_DEFAULT_PROJECT`, which never had any effect. (GIT-144)
 - **Leave the starter scars out** with `GITMEM_RECALL_STARTERS=false`, or `include_starters: false` on one `recall` or
   `search`. (OD-684)
 - **Quiet mode.** `GITMEM_QUIET=1` drops the color, the logo and the instruction to repeat every result word for word.
   The content is the same. (OD-684)
+
+### Fixed
+
+- **Tools called before `session_start` save to the project you configured.** They used `default`, whatever your config
+  said. The session start hook now also finds the repo's config from a subfolder. **Run `npx gitmem-mcp init` again in
+  each repo** to get the new hook. (GIT-144)
+- **Resolving a thread records the link in the thread's project**, not in `default`. (GIT-144)
+- **On the free tier, two servers saving a learning, decision or session at the same moment no longer lose one of
+  them.** (GIT-140)
 
 ## [1.13.1] - 2026-12-29
 

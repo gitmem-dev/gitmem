@@ -162,13 +162,16 @@ fi
 # Hooks copied into <repo>/.gitmem/hooks (init, install-hooks) have no dist/
 # beside them, so look where the package itself is installed. GIT-116: this
 # searched for a package called "gitmem"; it is "gitmem-mcp". Most installs run
-# it through npx, so npx's cache is searched too (newest first).
+# it through npx, so npx's cache is searched too (newest first). GIT-136: on
+# Windows that cache is in %LOCALAPPDATA%, not ~/.npm.
 if [ ! -f "$QUICK_RETRIEVE" ]; then
     REL="gitmem-mcp/dist/hooks/quick-retrieve.js"
     BIN="$(command -v gitmem-mcp 2>/dev/null || true)"
+    LOCAL_APP_DATA="${LOCALAPPDATA:-}"
+    NPX_COPY="$(ls -1t "$HOME"/.npm/_npx/*/node_modules/$REL "${LOCAL_APP_DATA//\\//}"/npm-cache/_npx/*/node_modules/$REL 2>/dev/null | head -1)"
     for CANDIDATE in \
         ${BIN:+"$(dirname "$BIN")/../lib/node_modules/$REL"} \
-        $(ls -1t "$HOME"/.npm/_npx/*/node_modules/$REL 2>/dev/null) \
+        "$NPX_COPY" \
         "$(npm root -g 2>/dev/null)/$REL"; do
         if [ -f "$CANDIDATE" ]; then
             QUICK_RETRIEVE="$CANDIDATE"

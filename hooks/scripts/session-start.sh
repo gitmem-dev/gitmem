@@ -47,11 +47,13 @@ check_config_for_gitmem() {
         RESULT=$(node -e "
             const fs = require('fs');
             try {
-                const cfg = JSON.parse(fs.readFileSync('$FILE', 'utf8'));
+                // GIT-136: an argument, because Git Bash turns /c/Users/me into
+                // C:/Users/me there and not inside this text.
+                const cfg = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
                 const s = cfg.mcpServers || {};
                 process.stdout.write((s.gitmem || s['gitmem-mcp']) ? 'true' : 'false');
             } catch(e) { process.stdout.write('false'); }
-        " 2>/dev/null)
+        " "$FILE" 2>/dev/null)
         [ "$RESULT" = "true" ] && return 0
     fi
     return 1

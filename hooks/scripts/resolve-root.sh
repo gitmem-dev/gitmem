@@ -42,6 +42,10 @@ case "${OSTYPE:-}" in
     msys*|cygwin*) _gitmem_windows=1; _gitmem_root="${_gitmem_root//\\//}" ;;
     *) _gitmem_windows="" ;;
 esac
+# GIT-136: jq on Windows ends its lines with \r\n, and the \r stayed in every value.
+case "${OSTYPE:-}" in
+    msys*|cygwin*) if command -v jq >/dev/null 2>&1; then jq() { (set -o pipefail; command jq "$@" | tr -d '\r'); }; fi ;;
+esac
 # Absolute, without requiring the directory to exist yet.
 case "$_gitmem_windows$_gitmem_root" in
     /*|1/*|1[A-Za-z]:/*) ;;

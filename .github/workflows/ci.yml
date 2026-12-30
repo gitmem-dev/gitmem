@@ -80,6 +80,12 @@ jobs:
         if: matrix.node-version == 22
         run: npx vitest run --config vitest.e2e.config.ts tests/e2e/git-133-new-project-grants.test.ts
 
+      # GIT-147: retiring records on free, Pro on the v1.8.0 schema and Pro on
+      # the current one. Docker again, for the two Pro stores.
+      - name: E2E — retire, reopen and list records on every store
+        if: matrix.node-version == 22
+        run: npx vitest run --config vitest.e2e.config.ts tests/e2e/git-147-retire-records.test.ts
+
       - name: Dependency audit (no unused deps)
         run: npx depcheck --ignores="@types/*" --json | node -e "const d=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const unused=d.dependencies||[]; if(unused.length){console.error('Unused dependencies:',unused);process.exit(1)}"
 

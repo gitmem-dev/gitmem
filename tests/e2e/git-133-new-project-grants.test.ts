@@ -62,6 +62,16 @@ const call = async (name: string, args: Record<string, unknown> = {}) => {
   return { text: getToolResultText(result), error: isToolError(result) };
 };
 
+/** The write path is checked in the background after startup, so wait for its answer. */
+async function checkedHealth() {
+  let health = await call("health");
+  for (let i = 0; i < 50 && health.text.includes("not checked yet"); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    health = await call("health");
+  }
+  return health;
+}
+
 afterEach(async () => {
   await client?.cleanup();
   client = undefined;
@@ -73,16 +83,16 @@ describe.skipIf(!dockerAvailable)("GIT-133: a Supabase project without automatic
   let store: LocalSupabase;
   beforeAll(async () => {
     store = await startLocalSupabase({ autoGrants: false });
+    await store.applySql(SETUP_SQL_V180); // here, not in a test: it cannot be applied twice
   }, 180_000);
   afterAll(async () => {
     await store?.stop();
   });
 
   it("says what is missing when the tables have no grants", async () => {
-    await store.applySql(SETUP_SQL_V180);
     await startServer(store);
     await call("session_start", { project: "grants" });
-    const health = await call("health");
+    const health = await checkedHealth();
     expect(health.text).toMatch(/no permission/i);
     expect(health.text).toContain("npx gitmem-mcp setup");
   });
@@ -90,7 +100,7 @@ describe.skipIf(!dockerAvailable)("GIT-133: a Supabase project without automatic
   it("names a wrong key instead of blaming the setup when the key is not the service_role key", async () => {
     await startServer(store, store.anonKey);
     await call("session_start", { project: "grants" });
-    const health = await call("health");
+    const health = await checkedHealth();
     expect(health.text).toMatch(/not the service_role key/i);
   });
 
@@ -125,7 +135,7 @@ describe.skipIf(!dockerAvailable)("GIT-133: a Supabase project without automatic
       human_corrections: "none",
     });
     expect(close.text).toContain("COMPLETE");
-    const health = await call("health");
+    const health = await checkedHealth();
     expect(health.text).toMatch(/writes are durable/);
 
     const refused = store.requests.filter((r) => r.status === 401 || r.status === 403);

@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`session_start` takes a `chat_id`**, and every tool that works on a session takes `gitmem_session_id`. The session
   start hook tells your agent to pass both. Run `npx gitmem-mcp init` again in each repo to get the new hooks. (GIT-103)
 
+### Security
+
+- **The MCP SDK is now at least 1.32.3.** Older versions are flagged by scanners. The flaws are in its web server and login
+  code, which gitmem does not use, and new installs already got a fixed version.
+
 ## [1.15.0] - 2026-12-30
 
 Run `npx gitmem-mcp init` again in each repo to get the new hook scripts. Nothing to change on the database, on any

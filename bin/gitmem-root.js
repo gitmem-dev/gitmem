@@ -65,6 +65,11 @@ export function namedProject(cwd = process.cwd()) {
   return readJson(join(storeRoot(), "config.json"))?.project || null;
 }
 
+/** Windows reports one folder as both C: and c:. */
+function sameFolder(a, b) {
+  return process.platform === "win32" ? String(a).toLowerCase() === b.toLowerCase() : a === b;
+}
+
 /**
  * GIT-144: a project name for a repo that has none, or null when that could
  * hide records already saved under "default". The name its sessions already
@@ -88,7 +93,7 @@ export function suggestProjectName(cwd, starterIds) {
     if (records.some((r) => (r?.project || "default") === "default" && !starterIds.has(r?.id))) return null;
   }
   const sessions = readJson(join(store, "sessions.json"));
-  const used = Array.isArray(sessions) ? sessions.findLast((s) => s?.cwd === cwd && s.project)?.project : null;
+  const used = Array.isArray(sessions) ? sessions.findLast((s) => sameFolder(s?.cwd, cwd) && s.project)?.project : null;
   if (used) return used;
   return basename(cwd).replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/g, "") || null;
 }

@@ -163,7 +163,7 @@ describe("session_start", () => {
 describe("init", () => {
   const init = (args: string[] = [], env: Record<string, string> = {}, cwd = repo) => {
     const run = spawnSync(process.execPath, [path.join(ROOT, "bin", "init-wizard.js"), "--yes", "--client", "claude", ...args], {
-      cwd, encoding: "utf-8", env: { PATH: process.env.PATH!, HOME: home, NO_COLOR: "1", ...env },
+      cwd, encoding: "utf-8", env: { PATH: process.env.PATH!, HOME: home, USERPROFILE: home, NO_COLOR: "1", ...env },
     });
     expect(run.status, run.stderr).toBe(0);
     return run.stdout;
@@ -192,7 +192,8 @@ describe("init", () => {
 
   it("takes the name this folder's sessions already use", () => {
     save("sessions.json", [
-      { id: "1", project: "acme", cwd: fs.realpathSync(repo) },
+      // Windows reports one folder as both C: and c:.
+      { id: "1", project: "acme", cwd: process.platform === "win32" ? repo.toUpperCase() : repo },
       { id: "2", project: "other", cwd: "/somewhere/else" },
     ]);
     expect(init()).toContain('Named this project "acme"');

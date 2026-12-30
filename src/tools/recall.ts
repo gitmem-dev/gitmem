@@ -16,6 +16,7 @@
 import * as supabase from "../services/supabase-client.js";
 import type { KnowledgeTriple } from "../services/supabase-client.js";
 import { localScarSearch, isLocalSearchReady } from "../services/local-vector-search.js";
+import { recallExcludedTypes } from "../services/config.js";
 import { hasSupabase, hasVariants, hasMetrics, hasProInsights, getTableName } from "../services/tier.js";
 import { getProject } from "../services/session-state.js";
 import { getStorage } from "../services/storage.js";
@@ -83,6 +84,7 @@ export interface RecallParams {
   match_count?: number;
   issue_id?: string; // Required for variant assignment
   similarity_threshold?: number; // Minimum similarity to include results
+  include_wins?: boolean; // Overrides GITMEM_RECALL_WINS (GIT-147)
   /** GIT-143: the caller's session; its scars are recorded as recalled by it. */
   session_id?: string;
   /** GIT-143: alias of session_id for proxies that strip a parameter named session_id. */
@@ -430,6 +432,7 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
   const project: Project = params.project || getProject() as Project || "default";
   const matchCount = params.match_count || 3;
   const issueId = params.issue_id; // For variant assignment
+  const excludeTypes = recallExcludedTypes(params.include_wins);
 
   // GIT-143: the session these scars are recalled for. When the caller names
   // it, the scars are stamped with it rather than with whichever session this
@@ -466,7 +469,7 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
   if (!hasSupabase()) {
     try {
       const searchTimer = new Timer();
-      const rawScars = await getStorage().search(plan, matchCount);
+      const rawScars = await getStorage().search(plan, matchCount, excludeTypes);
       const searchLatencyMs = searchTimer.stop();
 
       // GIT-93: free-tier local search also answered — same rule as the Pro path.
@@ -572,7 +575,7 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
       cache_hit = true;
       network_call = false; // LOCAL - no network call!
 
-      const localResults = await localScarSearch(plan, matchCount, project);
+      const localResults = await localScarSearch(plan, matchCount, project, excludeTypes);
       rawScars = localResults;
     } else {
       console.error("[recall] Local cache not ready, using Supabase fallback");
@@ -582,10 +585,13 @@ export async function recall(params: RecallParams): Promise<RecallResult> {
       // Fallback to Supabase scar_search via ww-mcp
       const supabaseResult = await supabase.cachedScarSearch<ScarRecord>(
         plan,
-        matchCount,
+        // The store's function cannot leave types out: ask for more, then drop them.
+        excludeTypes.length > 0 ? matchCount * 3 : matchCount,
         project
       );
-      rawScars = supabaseResult.results;
+      rawScars = supabaseResult.results
+        .filter((s) => !excludeTypes.includes(s.learning_type || "scar"))
+        .slice(0, matchCount);
       cache_hit = supabaseResult.cache_hit;
       cache_age_ms = supabaseResult.cache_age_ms;
     }

@@ -18,4 +18,7 @@ Check institutional memory for relevant scars before taking action. Returns matc
 | `match_count` | number | No | Number of scars to return (default: 3) |
 | `issue_id` | string | No | Linear issue identifier for variant assignment (e.g., 'PROJ-123'). When provided, scars with variants will be randomly assigned and formatted accordingly. |
 | `similarity_threshold` | number | No | Minimum similarity score (0-1) to include results. Weak matches below threshold are suppressed. Default: 0.4 (free tier BM25), 0.35 (pro tier embeddings). |
+| `session_id` | string | No | Your session id from session_start. Scars are recorded as recalled by this session, so confirm_scars asks you only for your own when other chats share this gitmem server. |
+| `gitmem_session_id` | string | No | Same as session_id — prefer this one. Some MCP clients and proxies strip a parameter named session_id. If both are given and differ, the call is refused. |
+| `include_wins` | boolean | No | Set to false to leave wins out of the results. Default: true, or the GITMEM_RECALL_WINS setting. |
 

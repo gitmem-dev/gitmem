@@ -16,6 +16,8 @@ import { localScarSearch, isLocalSearchReady } from "../services/local-vector-se
 import { hasSupabase, getTableName } from "../services/tier.js";
 import { getProject } from "../services/session-state.js";
 import { getStorage } from "../services/storage.js";
+import { searchDecisions, searchRetiredLearnings } from "../services/decision-store.js";
+import { describeRetirement } from "../services/record-lifecycle.js";
 import {
   Timer,
   recordMetrics,
@@ -49,6 +51,8 @@ export interface SearchResultEntry {
   similarity: number;
   source_linear_issue?: string;
   is_starter?: boolean;
+  /** GIT-147: what retired this record. Absent on current ones. */
+  retired?: string;
 }
 
 export interface SearchResult {
@@ -71,7 +75,8 @@ function buildSearchDisplay(
   results: SearchResultEntry[],
   total_found: number,
   query: string,
-  filters: SearchResult["filters_applied"]
+  filters: SearchResult["filters_applied"],
+  warning = ""
 ): string {
   const lines: string[] = [];
   lines.push(productLine("search", `${total_found} results · "${truncate(query, 60)}"`));
@@ -90,11 +95,19 @@ function buildSearchDisplay(
 
   if (results.length === 0) {
     lines.push("No results found.");
+    if (warning) lines.push(warning);
     return wrapDisplay(lines.join("\n"));
   }
+  let section = "";
   for (const r of results) {
+    const heading = r.learning_type === "decision" ? "Decisions" : r.retired ? "Retired, not shown by recall" : "";
+    if (heading !== section) {
+      section = heading;
+      if (lines[lines.length - 1] !== "") lines.push("");
+      lines.push(dimText(heading));
+    }
     const te = TYPE[r.learning_type] || "·";
-    const se = SEV[r.severity] || "[?]";
+    const se = r.learning_type === "decision" ? "[d]" : SEV[r.severity] || "[?]";
     const t = truncate(r.title, 50);
     const sim = `(${r.similarity.toFixed(2)})`;
     const issue = r.source_linear_issue ? `  ${r.source_linear_issue}` : "";
@@ -103,14 +116,67 @@ function buildSearchDisplay(
     lines.push(`${te} ${se} ${t.padEnd(52)} ${sim}${issue}${conf}`);
     const starterTag = r.is_starter ? ` ${dimText("[starter]")}` : "";
     lines.push(`   ${truncate(r.description, 72)}  id:${r.id.slice(0, 8)}${starterTag}`);
+    if (r.retired) lines.push(`   [${r.retired}]`);
   }
   lines.push("");
   lines.push(`${total_found} results found`);
+  if (warning) lines.push(warning);
 
   return wrapDisplay(lines.join("\n"));
 }
 
 // --- Implementation ---
+
+/**
+ * Decisions, then retired learnings (GIT-147). Listed after the current
+ * learnings instead of ranked among them: these are matched on words, and that
+ * score cannot be compared with the learnings' one. A failure here costs these
+ * results, not the search, and the answer says so.
+ */
+async function searchOtherRecords(
+  query: string,
+  k: number,
+  filters: SearchResult["filters_applied"]
+): Promise<{ entries: SearchResultEntry[]; warning: string }> {
+  try {
+    const [decisions, learnings] = await Promise.all([
+      // Decisions have neither a severity nor a learning type.
+      filters.severity || filters.learning_type ? [] : searchDecisions(query, k),
+      searchRetiredLearnings(query, k, filters),
+    ]);
+    return {
+      entries: [
+        ...decisions.map((d) => ({
+          id: d.id,
+          title: d.title,
+          learning_type: "decision",
+          severity: "",
+          description: d.decision,
+          counter_arguments: [],
+          similarity: d.similarity,
+          source_linear_issue: d.linear_issue ?? undefined,
+          ...(d.retirement && { retired: describeRetirement(d.retirement) }),
+        })),
+        ...learnings.map((l) => ({
+          id: l.id,
+          title: l.title,
+          learning_type: l.learning_type || "scar",
+          severity: l.severity || "medium",
+          description: l.description || "",
+          counter_arguments: [],
+          similarity: l.similarity,
+          source_linear_issue: l.source_linear_issue ?? undefined,
+          retired: describeRetirement(l.retirement!),
+        })),
+      ],
+      warning: "",
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("[search] Decisions and retired records could not be searched:", message);
+    return { entries: [], warning: `Decisions and retired records could NOT be searched: ${message}` };
+  }
+}
 
 interface RawScarResult {
   id: string;
@@ -153,45 +219,6 @@ export async function search(params: SearchParams): Promise<SearchResult> {
         is_starter: r.is_starter || undefined,
       }));
 
-      // Also search decisions
-      try {
-        const decisions = await storage.query<{
-          id: string;
-          title: string;
-          decision: string;
-          rationale: string;
-          created_at: string;
-          linear_issue?: string;
-        }>("decisions", {});
-
-        const queryLower = query.toLowerCase();
-        const queryTokens = queryLower.split(/\s+/).filter(t => t.length > 1);
-
-        const decisionResults: SearchResultEntry[] = decisions
-          .map(d => {
-            const searchText = `${d.title} ${d.decision} ${d.rationale}`.toLowerCase();
-            let score = 0;
-            for (const token of queryTokens) {
-              if (searchText.includes(token)) score += 1;
-            }
-            return { ...d, score };
-          })
-          .filter(d => d.score > 0)
-          .map(d => ({
-            id: d.id,
-            title: d.title,
-            learning_type: "decision",
-            severity: "",
-            description: d.decision,
-            counter_arguments: [],
-            similarity: Math.min(d.score / queryTokens.length, 1),
-          }));
-
-        filtered = [...filtered, ...decisionResults];
-        // Re-sort by similarity descending
-        filtered.sort((a, b) => b.similarity - a.similarity);
-      } catch { /* decisions file may not exist */ }
-
       if (severityFilter) {
         filtered = filtered.filter(r => r.severity === severityFilter);
       }
@@ -199,10 +226,11 @@ export async function search(params: SearchParams): Promise<SearchResult> {
         filtered = filtered.filter(r => r.learning_type === typeFilter);
       }
 
-      filtered = filtered.slice(0, matchCount);
+      const filtersApplied = { severity: severityFilter, learning_type: typeFilter };
+      const others = await searchOtherRecords(query, matchCount, filtersApplied);
+      filtered = [...filtered.slice(0, matchCount), ...others.entries];
       const latencyMs = timer.stop();
 
-      const filtersApplied = { severity: severityFilter, learning_type: typeFilter };
       return {
         query,
         project,
@@ -210,7 +238,7 @@ export async function search(params: SearchParams): Promise<SearchResult> {
         results: filtered,
         total_found: filtered.length,
         filters_applied: filtersApplied,
-        display: buildSearchDisplay(filtered, filtered.length, query, filtersApplied),
+        display: buildSearchDisplay(filtered, filtered.length, query, filtersApplied, others.warning),
         performance: buildPerformanceData("search", latencyMs, filtered.length, {
           search_mode: "local",
         }),
@@ -252,6 +280,8 @@ export async function search(params: SearchParams): Promise<SearchResult> {
     let cache_hit = false;
     let cache_age_ms: number | undefined;
 
+    const filtersAppliedFinal = { severity: severityFilter, learning_type: typeFilter };
+    const othersPending = searchOtherRecords(query, matchCount, filtersAppliedFinal);
     const searchTimer = new Timer();
 
     if (isLocalSearchReady(project)) {
@@ -292,7 +322,7 @@ export async function search(params: SearchParams): Promise<SearchResult> {
     filtered = filtered.slice(0, matchCount);
 
     // Map to result entries
-    const results: SearchResultEntry[] = filtered.map(r => ({
+    const learnings: SearchResultEntry[] = filtered.map(r => ({
       id: r.id,
       title: r.title,
       learning_type: r.learning_type || "scar",
@@ -302,6 +332,8 @@ export async function search(params: SearchParams): Promise<SearchResult> {
       similarity: r.similarity || 0,
       source_linear_issue: r.source_linear_issue,
     }));
+    const others = await othersPending;
+    const results = [...learnings, ...others.entries];
 
     const latencyMs = timer.stop();
     const breakdown: PerformanceBreakdown = {
@@ -314,8 +346,8 @@ export async function search(params: SearchParams): Promise<SearchResult> {
     };
 
     const perfData = buildPerformanceData("search", latencyMs, results.length, {
-      memoriesSurfaced: results.map(r => r.id),
-      similarityScores: results.map(r => r.similarity),
+      memoriesSurfaced: learnings.map(r => r.id),
+      similarityScores: learnings.map(r => r.similarity),
       cache_hit,
       cache_age_ms,
       search_mode,
@@ -330,13 +362,12 @@ export async function search(params: SearchParams): Promise<SearchResult> {
       tables_searched: search_mode === "local" ? [] : [getTableName("learnings")],
       latency_ms: latencyMs,
       result_count: results.length,
-      similarity_scores: results.map(r => r.similarity),
+      similarity_scores: learnings.map(r => r.similarity),
       phase_tag: "ad_hoc",
-      memories_surfaced: results.map(r => r.id),
+      memories_surfaced: learnings.map(r => r.id),
       metadata: { project, match_count: matchCount, search_mode, severityFilter, typeFilter },
     }).catch(() => {});
 
-    const filtersAppliedFinal = { severity: severityFilter, learning_type: typeFilter };
     return {
       query,
       project,
@@ -344,7 +375,7 @@ export async function search(params: SearchParams): Promise<SearchResult> {
       results,
       total_found: results.length,
       filters_applied: filtersAppliedFinal,
-      display: buildSearchDisplay(results, results.length, query, filtersAppliedFinal),
+      display: buildSearchDisplay(results, results.length, query, filtersAppliedFinal, others.warning),
       performance: perfData,
     };
   } catch (error) {

@@ -221,7 +221,7 @@ export class LocalVectorSearch {
    *
    * Returns consistent results: same query = same results every time
    */
-  async search(query: string, k: number = 5): Promise<RelevantScar[]> {
+  async search(query: string, k: number = 5, excludeTypes: string[] = []): Promise<RelevantScar[]> {
     if (!this.isReady()) {
       console.warn("[local-vector] Index not ready, returning empty results");
       return [];
@@ -233,7 +233,10 @@ export class LocalVectorSearch {
     const queryEmbedding = await this._embed(query);
 
     // Compute similarities to all scars, weighted by behavioral decay
-    const scored = this.scars.map((indexed) => ({
+    const candidates = excludeTypes.length > 0
+      ? this.scars.filter((s) => !excludeTypes.includes(s.scar.learning_type || "scar"))
+      : this.scars;
+    const scored = candidates.map((indexed) => ({
       scar: indexed.scar,
       similarity: cosineSimilarity(queryEmbedding, indexed.embedding)
         * (indexed.scar.decay_multiplier ?? 1.0),
@@ -379,10 +382,11 @@ export async function reinitializeLocalSearch(
 export async function localScarSearch(
   query: string,
   k: number = 5,
-  _project?: Project
+  _project?: Project,
+  excludeTypes: string[] = []
 ): Promise<RelevantScar[]> {
   const instance = getLocalVectorSearch();
-  return instance.search(query, k);
+  return instance.search(query, k, excludeTypes);
 }
 
 /**

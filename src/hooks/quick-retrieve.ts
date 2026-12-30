@@ -22,6 +22,7 @@ import { getStorage } from "../services/storage.js";
 import { hasSupabase } from "../services/tier.js";
 import { isLocalSearchReady, localScarSearch } from "../services/local-vector-search.js";
 import { bm25Search, type BM25Document } from "../services/bm25.js";
+import { recallExcludedTypes } from "../services/config.js";
 import { getGitmemDir } from "../services/gitmem-dir.js";
 import { formatCompact, estimateTokens } from "./format-utils.js";
 import type { FormattableScar } from "./format-utils.js";
@@ -53,12 +54,13 @@ export async function quickRetrieve(
   const tokenBudget = options.tokenBudget ?? defaultBudget;
   const project = options.project ?? ("default" as Project);
 
+  const excludeTypes = recallExcludedTypes();
   let scars: FormattableScar[] = [];
 
   try {
     // Path 1: In-memory vector search (MCP server process with warm cache)
     if (hasSupabase() && isLocalSearchReady(project)) {
-      const results = await localScarSearch(prompt, matchCount, project);
+      const results = await localScarSearch(prompt, matchCount, project, excludeTypes);
       scars = results.map(toFormattable);
     }
     // Path 2: Disk cache keyword search (hook child process)
@@ -69,7 +71,7 @@ export async function quickRetrieve(
       } else {
         // Path 3: LocalStorage fallback (free tier .gitmem/learnings.json)
         const storage = getStorage();
-        const results = await storage.search(prompt, matchCount);
+        const results = await storage.search(prompt, matchCount, excludeTypes);
         scars = results.map(toFormattable);
       }
     }

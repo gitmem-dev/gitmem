@@ -31,6 +31,8 @@ export const CreateLearningParamsSchema = z
     why_this_matters: z.string().max(2000).optional(),
     action_protocol: z.array(z.string().max(1000)).optional(),
     self_check_criteria: z.array(z.string().max(1000)).optional(),
+    /** GIT-147: ids of the records this one replaces. They are retired once it is saved. */
+    supersedes: z.array(z.string().min(1)).max(50).optional(),
   })
   .superRefine((data, ctx) => {
     // Scars require severity

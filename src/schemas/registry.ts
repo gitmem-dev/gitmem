@@ -26,6 +26,8 @@ import { AbsorbObservationsParamsSchema } from "./absorb-observations.js";
 import { ListThreadsParamsSchema, ResolveThreadParamsSchema } from "./thread.js";
 import { ContributeFeedbackParamsSchema } from "./contribute-feedback.js";
 import { ArchiveLearningParamsSchema } from "./archive-learning.js";
+import { RetireRecordParamsSchema, ReopenRecordParamsSchema } from "./retire-record.js";
+import { ListDecisionsParamsSchema } from "./list-decisions.js";
 
 /**
  * Map of canonical tool names → Zod schemas.
@@ -51,6 +53,9 @@ const TOOL_SCHEMAS: Record<string, ZodSchema> = {
   resolve_thread: ResolveThreadParamsSchema,
   contribute_feedback: ContributeFeedbackParamsSchema,
   archive_learning: ArchiveLearningParamsSchema,
+  retire_record: RetireRecordParamsSchema,
+  reopen_record: ReopenRecordParamsSchema,
+  list_decisions: ListDecisionsParamsSchema,
 };
 
 /**

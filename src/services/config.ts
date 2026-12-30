@@ -8,6 +8,7 @@
  * - GITMEM_SEARCH_MODE: "local" | "remote" | "auto" (default: "auto")
  * - GITMEM_CACHE_TTL_MINUTES: Minutes between checks for changes in the store, 1 to 10080 (default: 15)
  * - GITMEM_STALE_CHECK: "false" turns those checks off (default: "true")
+ * - GITMEM_RECALL_WINS: "false" leaves wins out of recall and automatic context (default: "true")
  * - SUPABASE_URL: Supabase project URL
  *
  *
@@ -105,6 +106,15 @@ function readCacheTtlMinutes(): number {
     );
   }
   return minutes;
+}
+
+/**
+ * Learning types recall leaves out: wins, when GITMEM_RECALL_WINS=false or the
+ * caller says so. search and log still show them.
+ */
+export function recallExcludedTypes(includeWins?: boolean): string[] {
+  const include = includeWins ?? (process.env.GITMEM_RECALL_WINS || "").trim().toLowerCase() !== "false";
+  return include ? [] : ["win"];
 }
 
 /**

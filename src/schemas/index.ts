@@ -22,3 +22,5 @@ export * from "./prepare-context.js";
 export * from "./absorb-observations.js";
 export * from "./active-sessions.js";
 export * from "./archive-learning.js";
+export * from "./retire-record.js";
+export * from "./list-decisions.js";

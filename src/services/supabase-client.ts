@@ -794,6 +794,8 @@ export async function cachedListDecisions<T = unknown>(
     async () =>
       listRecords<T>({
         table: getTableName("decisions_lite"),
+        columns: "id,title,decision,decision_date,project",
+        filters: { project },
         limit,
         orderBy: { column: "created_at", ascending: false },
       })

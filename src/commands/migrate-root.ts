@@ -53,7 +53,7 @@ import {
 import { writePrivateFileSync } from "../services/private-file.js";
 
 /** Memory files merged by record id instead of skipped (GIT-100). */
-export const MERGED_FILES = ["learnings.json", "threads.json", "decisions.json", "sessions.json"] as const;
+export const MERGED_FILES = ["learnings.json", "threads.json", "decisions.json", "sessions.json", "knowledge_triples.json"] as const;
 const CONFLICTS_FILE = "migrate-root-conflicts.json";
 
 export interface MergeReport {

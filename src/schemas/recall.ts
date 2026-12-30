@@ -15,6 +15,7 @@ import { ProjectSchema, PositiveIntSchema, SessionIdSchema } from "./common.js";
  * @param project - Optional. Project namespace for filtering.
  * @param match_count - Optional. Number of scars to return (default 3).
  * @param issue_id - Optional. Linear issue ID for variant assignment.
+ * @param include_wins - Optional. Overrides GITMEM_RECALL_WINS for this call.
  */
 export const RecallParamsSchema = z.object({
   plan: z
@@ -23,6 +24,7 @@ export const RecallParamsSchema = z.object({
   project: ProjectSchema.optional(),
   match_count: PositiveIntSchema.optional(),
   issue_id: z.string().optional(),
+  include_wins: z.boolean().optional(),
   // GIT-143: the caller's session (alias for proxies that strip session_id).
   session_id: SessionIdSchema.optional(),
   gitmem_session_id: SessionIdSchema.optional(),

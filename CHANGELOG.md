@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-29
+
+Update the package, run `npx gitmem-mcp init` again in each repo, and restart your editor. Nothing to change on the
+database, on any version since 1.8.0.
+
 ### Changed
 
 - **The close reminder now goes to you, not to your agent.** It told the agent to run the closing questions, so agents

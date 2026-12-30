@@ -30,6 +30,6 @@ export function validateRecordScarUsageBatchParams(params: unknown): {
     return { success: true, data: result.data };
   }
 
-  const errors = result.error.errors.map((e) => `${e.path.join(".")}: ${e.message}`);
+  const errors = result.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`);
   return { success: false, error: errors.join("; ") };
 }

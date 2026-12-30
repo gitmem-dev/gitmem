@@ -5,9 +5,13 @@
 import { z } from "zod";
 
 /**
- * Project namespace enum
+ * Project namespace.
+ *
+ * No default here: every tool uses this as `.optional()`, and zod 4 fills in a
+ * default even inside an optional field. A call without a project would then
+ * look like one that asked for "default" and skip the configured project.
  */
-export const ProjectSchema = z.string().default("default");
+export const ProjectSchema = z.string();
 export type Project = string;
 
 /**
@@ -73,9 +77,12 @@ export const ISOTimestampSchema = z.string().refine(
 );
 
 /**
- * UUID string format
+ * UUID string format.
+ *
+ * `guid`, not `uuid`: zod 4's `uuid` also checks the version and variant bits,
+ * and would refuse ids that zod 3 accepted and stores already hold.
  */
-export const UUIDSchema = z.string().uuid();
+export const UUIDSchema = z.guid();
 
 /**
  * Non-empty string (trims and checks length)

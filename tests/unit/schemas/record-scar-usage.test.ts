@@ -95,7 +95,7 @@ describe("RecordScarUsageParamsSchema", () => {
         reference_context: "Context",
       });
       expect(result.success).toBe(false);
-      expect(result.error?.errors[0].message).toContain("UUID");
+      expect(result.error?.issues[0].message).toContain("UUID");
     });
 
     it("rejects invalid timestamp", () => {
@@ -156,7 +156,7 @@ describe("RecordScarUsageBatchParamsSchema", () => {
         scars: [],
       });
       expect(result.success).toBe(false);
-      expect(result.error?.errors[0].message).toContain("cannot be empty");
+      expect(result.error?.issues[0].message).toContain("cannot be empty");
     });
   });
 

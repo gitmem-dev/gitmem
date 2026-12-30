@@ -3,13 +3,13 @@
  */
 
 import { z } from "zod";
-import { ReferenceTypeSchema, ISOTimestampSchema } from "./common.js";
+import { ReferenceTypeSchema, ISOTimestampSchema, UUIDSchema } from "./common.js";
 
 /**
  * Record scar usage parameters schema
  */
 export const RecordScarUsageParamsSchema = z.object({
-  scar_id: z.string().uuid("scar_id must be a valid UUID"),
+  scar_id: z.guid("scar_id must be a valid UUID"),
   issue_id: z.string().optional(),
   issue_identifier: z.string().optional(),
   session_id: z.string().optional(),
@@ -19,7 +19,7 @@ export const RecordScarUsageParamsSchema = z.object({
   reference_type: ReferenceTypeSchema,
   reference_context: z.string(),
   execution_successful: z.boolean().optional(),
-  variant_id: z.string().uuid().optional(),
+  variant_id: UUIDSchema.optional(),
 });
 
 export type RecordScarUsageParams = z.infer<typeof RecordScarUsageParamsSchema>;
@@ -38,6 +38,6 @@ export function validateRecordScarUsageParams(params: unknown): {
     return { success: true, data: result.data };
   }
 
-  const errors = result.error.errors.map((e) => `${e.path.join(".")}: ${e.message}`);
+  const errors = result.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`);
   return { success: false, error: errors.join("; ") };
 }

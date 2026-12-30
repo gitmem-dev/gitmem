@@ -29,7 +29,7 @@ import {
   recordMetrics,
   buildPerformanceData,
 } from "../services/metrics.js";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { formatDate } from "../services/timezone.js";
 import type { Project, PerformanceData } from "../types/index.js";
 import type { SummaryAnalytics, BlindspotsData } from "../services/analytics.js";

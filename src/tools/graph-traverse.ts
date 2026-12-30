@@ -20,7 +20,7 @@ import {
   buildPerformanceData,
 } from "../services/metrics.js";
 import { wrapDisplay } from "../services/display-protocol.js";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import type { Project, PerformanceData } from "../types/index.js";
 
 // --- Types ---

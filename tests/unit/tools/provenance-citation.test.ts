@@ -180,10 +180,6 @@ vi.mock("../../../src/services/gitmem-dir.js", () => ({
   getGitMemDir: vi.fn(() => "/tmp/.gitmem"),
 }));
 
-vi.mock("uuid", () => ({
-  v4: vi.fn(() => "test-uuid-provenance"),
-}));
-
 vi.mock("fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("fs")>();
   return {

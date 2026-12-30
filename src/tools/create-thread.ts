@@ -14,7 +14,7 @@
  * Performance target: <500ms (Supabase write + file write)
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { getTableName, getTier, hasSupabase } from "../services/tier.js";
 import { getThreads, setThreads, getCurrentSession, getProject } from "../services/session-state.js";
 import {

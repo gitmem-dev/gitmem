@@ -10,7 +10,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { getGitmemDir } from "./gitmem-dir.js";
 import { bm25Search, type BM25Document } from "./bm25.js";
 import { embed as generateEmbedding, isEmbeddingAvailable } from "./embedding.js";

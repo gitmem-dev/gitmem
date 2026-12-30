@@ -44,10 +44,6 @@ vi.mock("../../../src/services/metrics.js", async (importOriginal) => {
   };
 });
 
-vi.mock("uuid", () => ({
-  v4: vi.fn(() => "test-uuid-1234"),
-}));
-
 import { prepareContext } from "../../../src/tools/prepare-context.js";
 import * as supabase from "../../../src/services/supabase-client.js";
 import { isLocalSearchReady, localScarSearch } from "../../../src/services/local-vector-search.js";

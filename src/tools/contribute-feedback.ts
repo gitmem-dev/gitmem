@@ -12,7 +12,7 @@ import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 const pkg = require("../../package.json") as { version: string };
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { getCurrentSession, getFeedbackCount, incrementFeedbackCount } from "../services/session-state.js";

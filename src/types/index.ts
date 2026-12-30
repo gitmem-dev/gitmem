@@ -140,6 +140,8 @@ export interface SessionStartParams {
   project?: Project;
   /** Force overwrite of existing active session */
   force?: boolean;
+  /** GIT-103: the client chat this session belongs to, as the SessionStart hook names it. */
+  chat_id?: string;
 }
 
 export interface LastSession {
@@ -705,6 +707,7 @@ export interface ActiveSessionEntry {
   pid: number; // process.pid of the server that serves the session
   project: Project;
   client_pid?: number; // GIT-128: the client that launched that server (hooks match on it)
+  chat_id?: string; // GIT-103: the chat it belongs to; one server can serve several
 }
 
 /** The shape of .gitmem/active-sessions.json on disk */

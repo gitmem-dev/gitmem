@@ -97,7 +97,7 @@ describe("GIT-115: fresh install, clean HOME", () => {
   });
 
   it("the SessionStart hook names the project from the repo config", () => {
-    expect(hookOut).toContain(`session_start(project: "${PROJECT}")`);
+    expect(hookOut).toContain(`session_start(project: "${PROJECT}"`);
   });
 
   it("session_start reads what init seeded, under the repo's project", () => {

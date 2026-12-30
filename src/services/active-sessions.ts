@@ -18,7 +18,8 @@ import { getGitmemDir, getSessionPath, sanitizePathComponent } from "./gitmem-di
 import { ActiveSessionsRegistrySchema } from "../schemas/active-sessions.js";
 import type { ActiveSessionEntry, ActiveSessionsRegistry, AgentIdentity } from "../types/index.js";
 import { withLockSync } from "./file-lock.js";
-import { canAdoptSession } from "./process-identity.js";
+import { canAdoptSession, servesOneChat } from "./process-identity.js";
+import { ChatIdSchema } from "../schemas/common.js";
 import { replaceFileSync } from "./windows-files.js";
 
 const REGISTRY_FILENAME = "active-sessions.json";
@@ -132,7 +133,29 @@ function writeRegistry(registry: ActiveSessionsRegistry): void {
  * leave its directory for pruneOrphanedDirs to delete.
  */
 function sameSlot(a: ActiveSessionEntry, b: ActiveSessionEntry): boolean {
-  return a.hostname === b.hostname && a.pid === b.pid && a.project === b.project;
+  return a.hostname === b.hostname && a.pid === b.pid && a.project === b.project &&
+    (a.chat_id === b.chat_id || servesOneChat());
+}
+
+/**
+ * GIT-103: whether an open session belongs to the calling chat.
+ *
+ * Two chats of one project share a server in the desktop app, so the project
+ * does not tell them apart and the chat id does. A server with one chat at a
+ * time needs no id: what it serves is that chat's, and so is what its client
+ * left behind in a restart. Where the client is not known (Windows), a session
+ * left behind by another chat is told apart by its id.
+ */
+function belongsToChat(session: ActiveSessionEntry, callerChat: string | undefined): boolean {
+  if (session.chat_id === callerChat) return true;
+  if (!servesOneChat()) return false;
+  return session.pid === process.pid || session.client_pid !== undefined ||
+    session.chat_id === undefined || callerChat === undefined;
+}
+
+/** The session-end hook leaves this marker; the session-start hook takes it away. */
+function chatEnded(chatId: string | undefined): boolean {
+  return chatId !== undefined && fs.existsSync(path.join(getGitmemDir(), "hook-state", `${chatId}.ended`));
 }
 
 /**
@@ -280,7 +303,14 @@ function toAgentIdentity(value: unknown): AgentIdentity {
   return AGENT_IDENTITIES.find((id) => id === normalized) ?? "Unknown";
 }
 
-export function findResumableSessionOnDisk(project?: string): ActiveSessionEntry | null {
+interface SessionCandidate {
+  entry: ActiveSessionEntry;
+  pidAlive: boolean;
+  adoptable: boolean;
+}
+
+/** The open sessions on disk that this process serves or could take over. */
+function readSessionCandidates(project?: string): SessionCandidate[] {
   const currentHostname = os.hostname();
   const currentPid = process.pid;
   const gitmemDir = getGitmemDir();
@@ -288,15 +318,15 @@ export function findResumableSessionOnDisk(project?: string): ActiveSessionEntry
 
   let dirNames: string[];
   try {
-    if (!fs.existsSync(sessionsDir)) return null;
+    if (!fs.existsSync(sessionsDir)) return [];
     dirNames = fs.readdirSync(sessionsDir);
   } catch (error) {
     console.warn("[active-sessions] Failed to scan sessions directory:", error);
-    return null;
+    return [];
   }
 
   const now = Date.now();
-  const candidates: { entry: ActiveSessionEntry; pidAlive: boolean; adoptable: boolean }[] = [];
+  const candidates: SessionCandidate[] = [];
 
   for (const dirName of dirNames) {
     const sessionFile = path.join(sessionsDir, dirName, "session.json");
@@ -336,19 +366,45 @@ export function findResumableSessionOnDisk(project?: string): ActiveSessionEntry
         pid,
         project: sessionProject,
         ...(typeof ownerClient === "number" && ownerClient > 1 && { client_pid: ownerClient }),
+        ...(ChatIdSchema.safeParse(data.chat_id).success && { chat_id: data.chat_id as string }),
       },
       pidAlive: pid > 0 && pid !== currentPid && isPidAlive(pid),
       adoptable: canAdoptSession(data.owner),
     });
   }
 
-  const newestFirst = (
-    a: { entry: ActiveSessionEntry },
-    b: { entry: ActiveSessionEntry }
-  ) => new Date(b.entry.started_at).getTime() - new Date(a.entry.started_at).getTime();
+  return candidates.sort((a, b) => new Date(b.entry.started_at).getTime() - new Date(a.entry.started_at).getTime());
+}
+
+/**
+ * GIT-103: the open sessions a call to this process could mean, newest first:
+ * those it serves, and those its client left behind when the server restarted.
+ */
+export function listServedSessions(): ActiveSessionEntry[] {
+  return readSessionCandidates()
+    .filter((c) => c.entry.pid === process.pid || (!c.pidAlive && c.adoptable))
+    .map((c) => c.entry)
+    .filter((e) => !chatEnded(e.chat_id));
+}
+
+export interface ResumeFilter {
+  /** Only a session of the calling chat; see belongsToChat. */
+  chat?: { id: string | undefined };
+  /** Only this session. */
+  sessionId?: string;
+}
+
+export function findResumableSessionOnDisk(project?: string, filter: ResumeFilter = {}): ActiveSessionEntry | null {
+  const currentPid = process.pid;
+  const chat = filter.chat;
+  const candidates = readSessionCandidates(project).filter(
+    (c) =>
+      (!filter.sessionId || c.entry.session_id === filter.sessionId) &&
+      (!chat || belongsToChat(c.entry, chat.id)),
+  );
 
   // 1. Our own PID — nothing to adopt, just rebuild in-memory state.
-  const mine = candidates.filter((c) => c.entry.pid === currentPid).sort(newestFirst)[0];
+  const mine = candidates.find((c) => c.entry.pid === currentPid);
   if (mine) {
     reconcileRegistryEntry(mine.entry);
     return { ...mine.entry };
@@ -362,7 +418,10 @@ export function findResumableSessionOnDisk(project?: string): ActiveSessionEntry
   //    client on the machine it is someone else's session, and adopting it is
   //    how the desktop server took over a CLI session and overwrote its
   //    confirmations.
-  const orphaned = candidates.filter((c) => !c.pidAlive && c.adoptable).sort(newestFirst)[0];
+  //
+  //    GIT-103: the same chat is proof enough, whatever client it now runs in.
+  const sameChat = (c: SessionCandidate) => chat?.id !== undefined && c.entry.chat_id === chat.id;
+  const orphaned = candidates.find((c) => !c.pidAlive && (c.adoptable || sameChat(c)));
   if (!orphaned) return null;
 
   const rebound: ActiveSessionEntry = { ...orphaned.entry, pid: currentPid };

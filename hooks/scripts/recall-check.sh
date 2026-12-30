@@ -43,12 +43,16 @@ fi
 # confirmations then opened this agent's gate. Entries whose server pid is
 # dead are skipped (GIT-99). A client serving several projects can own more
 # than one; the gate holds if any of them has an unconfirmed scar.
+#
+# GIT-103: the chat's own session where one names it. Two chats of the desktop
+# app have the same client, and one's unconfirmed scar held up the other's push.
+CHAT_DIR=$(gitmem_state_dir "$HOOK_INPUT")
 SESSION_FILES=""
 while IFS= read -r SID; do
     [ -n "$SID" ] || continue
     F="$GITMEM_ROOT/sessions/${SID}/session.json"
     [ -f "$F" ] && SESSION_FILES="$SESSION_FILES$F"$'\n'
-done <<< "$(gitmem_own_session_ids)"
+done <<< "$(gitmem_own_session_ids "${CHAT_DIR##*/}")"
 
 if [ -z "$SESSION_FILES" ]; then
     exit 0
@@ -133,7 +137,7 @@ UNCONFIRMED_TITLES="${GATE_STATE#*$'\t'}"
 
 # GIT-138: empty when the input names no session. The gate below still works;
 # counting and the nag are skipped.
-STATE_DIR=$(gitmem_state_dir "$HOOK_INPUT")
+STATE_DIR="$CHAT_DIR"
 if [ -n "$STATE_DIR" ] && ! gitmem_open_state "$STATE_DIR"; then STATE_DIR=""; fi
 
 # Increment tool call count (counts all Bash/Write/Edit, not just consequential)

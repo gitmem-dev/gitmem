@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { AgentIdentitySchema, ProjectSchema, UUIDSchema } from "./common.js";
+import { AgentIdentitySchema, ChatIdSchema, ProjectSchema, UUIDSchema } from "./common.js";
 
 export const ActiveSessionEntrySchema = z.object({
   session_id: UUIDSchema,
@@ -16,6 +16,8 @@ export const ActiveSessionEntrySchema = z.object({
   project: ProjectSchema.default("default"),
   // GIT-128: optional so registries written by older servers still parse.
   client_pid: z.number().int().positive().optional(),
+  // GIT-103: optional for the same reason, and for clients that name no chat.
+  chat_id: ChatIdSchema.optional().catch(undefined),
 });
 
 export const ActiveSessionsRegistrySchema = z.object({

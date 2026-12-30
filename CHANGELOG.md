@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-29
+
 Update the package and restart your editor. Nothing to change on the database, on any version since 1.8.0.
 
 ### Added

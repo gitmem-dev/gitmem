@@ -156,6 +156,8 @@ npx gitmem-mcp activate <your-license-key>
 
 The activate command creates all tables, views, RPC functions, and indexes automatically. No manual SQL needed.
 
+Each key can also come from a file: add `_FILE` to its name and give the path.
+
 See **[docs/pro-setup-guide.md](docs/pro-setup-guide.md)** for the full guide.
 
 The free tier gives you everything for solo projects. Pro makes recall smarter and memory portable.

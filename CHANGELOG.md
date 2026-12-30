@@ -16,13 +16,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the prompt hook follow the same rule; `search` does not. (OD-684)
 - **`confirm_scars` says when it did not record what you sent**, and why, instead of "No recall-surfaced scars to
   confirm". (OD-684)
+- **`OPENAI_BASE_URL` now applies to gitmem.** If you use `OPENAI_API_KEY` for embeddings and already set this variable for
+  another tool, gitmem's OpenAI requests go there too. An unusable value turns embeddings off; gitmem never falls back to
+  OpenAI's public address or another provider. (GIT-141)
 
 ### Added
 
+- **Read credentials from files.** Add `_FILE` to `GITMEM_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+  `OPENROUTER_API_KEY` or `OPENAI_API_KEY` and give a file's path, for example a Docker secret. `activate` never copies such
+  a value into its own config. If the file cannot be used, gitmem says so and does not quietly use another key. (GIT-141)
+- **`health` shows the embedding provider**, or why embeddings are off. (GIT-141)
 - **Leave the starter scars out** with `GITMEM_RECALL_STARTERS=false`, or `include_starters: false` on one `recall` or
   `search`. (OD-684)
 - **Quiet mode.** `GITMEM_QUIET=1` drops the color, the logo and the instruction to repeat every result word for word.
   The content is the same. (OD-684)
+
+### Fixed
+
+- **`gitmem check` finds the OpenRouter key that `activate` saved.** It looked only at environment variables and reported no
+  embedding provider. It now follows `GITMEM_EMBEDDING_PROVIDER` too, as the server does. (GIT-141)
+- **Documented the Ollama and embedding settings**, with a warning not to mix embedding sizes in one store. (GIT-141)
 
 ## [1.13.1] - 2026-12-29
 

@@ -4,6 +4,7 @@ description: Configure GitMem with environment variables and config files.
 ---
 
 import { SignupForm } from '@/components/signup-form'
+import { Callout } from 'fumadocs-ui/components/callout'
 
 # Configuration
 
@@ -20,6 +21,56 @@ GitMem works out of the box with zero configuration on the free tier. For Pro ti
 | `GITMEM_RECALL_WINS` | `true` | Set to `false` to leave wins out of `recall`, and on Pro out of the context the prompt hook adds. `search` and `log` still show them, and `include_wins` on a `recall` call overrides this |
 | `GITMEM_RECALL_STARTERS` | `true` | Set to `false` to leave the general starter scars out of `recall` and automatic context. `search` still shows them unless you pass `include_starters: false` |
 | `GITMEM_QUIET` | off | Set to `1` for plain results: no color, no logo, and no instruction to repeat each result word for word. The content is the same. Your agent then decides what to show you, so it may sum up a result instead of printing it |
+
+### Credentials (Pro)
+
+| Variable | Purpose |
+|----------|---------|
+| `GITMEM_API_KEY` | License key |
+| `SUPABASE_URL` | Address of your Supabase project |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key. The older name `SUPABASE_KEY` still works |
+| `OPENROUTER_API_KEY` | OpenRouter key, for embeddings |
+| `OPENAI_API_KEY` | OpenAI key, for embeddings. Not saved by `activate` |
+
+Each of these can also come from a file, for example a Docker or Kubernetes secret. Add `_FILE` to the name and give the
+absolute path of a file that holds the value and nothing else:
+
+```bash
+export SUPABASE_SERVICE_ROLE_KEY_FILE="/run/secrets/supabase-key"
+```
+
+- GitMem uses the variable itself if it is set, then the file, then what `activate` saved. For the service role key, both
+  forms of the current name come before both forms of the older one.
+- If the file is missing, unreadable, empty or holds more than one value, the credential counts as not set. GitMem does
+  **not** use a saved or older key instead. One line in the server log names the variable and the reason, never the
+  contents, and `health` and `npx gitmem-mcp check` report it.
+- Files are read once, when GitMem starts. Restart your editor after changing one.
+- `activate` uses a value from a file but does not save it, so keep the variable set for every process that runs GitMem.
+
+### Embeddings (Pro)
+
+Semantic search needs an embedding provider. GitMem uses the first one it finds: OpenAI, then OpenRouter, then Ollama.
+`health` shows which one is in use, or why embeddings are off.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `GITMEM_EMBEDDING_PROVIDER` | `auto` | Set to `openai`, `openrouter` or `ollama` to choose the provider yourself |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Send OpenAI requests to another address, such as a gateway |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | The same for OpenRouter |
+| `OLLAMA_URL` | none | Address of an Ollama server. Setting it turns Ollama on when there is no OpenAI or OpenRouter key. With `GITMEM_EMBEDDING_PROVIDER=ollama` it defaults to `http://localhost:11434` |
+| `GITMEM_OLLAMA_MODEL` | `nomic-embed-text` | The Ollama model |
+| `GITMEM_EMBEDDING_DIM` | `768` | Ollama only. How many numbers the model returns per text. It has to match the model; it does not change what the model returns |
+
+The two base URLs are read from the environment only. One that is not a plain `http` or `https` URL, or that contains a
+username, password, query or fragment, turns that provider off. GitMem then never uses the public address or another
+provider instead.
+
+<Callout type="warn">
+**Do not mix embedding sizes in one store.** OpenAI and OpenRouter return 1536 numbers per text, and Ollama's default
+model returns 768. The Pro tables hold 1536, so the database refuses records embedded with a model of another size, and
+search cannot compare the two. Use Ollama on Pro only with a model that returns 1536, and set `GITMEM_EMBEDDING_DIM=1536`.
+Vectors from different models do not match each other either, even at the same size, so choose one before you start saving.
+</Callout>
 
 ## Storage
 

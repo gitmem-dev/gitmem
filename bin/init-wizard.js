@@ -20,7 +20,7 @@ import {
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { createInterface } from "readline/promises";
-import { storeRoot, repoGitmemDir, displayPath } from "./gitmem-root.js";
+import { storeRoot, repoGitmemDir, displayPath, namedProject, suggestProjectName } from "./gitmem-root.js";
 import { hasGitmemHooks, mergeGitmemHooks, removeGitmemHooks, backupFile } from "./hooks-merge.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -65,7 +65,7 @@ const interactive = args.includes("--interactive") || args.includes("-i");
 const dryRun = args.includes("--dry-run");
 const startersFlag = args.includes("--starters");
 const projectIdx = args.indexOf("--project");
-const projectName = projectIdx !== -1 ? args[projectIdx + 1] : null;
+let projectName = projectIdx !== -1 ? args[projectIdx + 1] : null;
 const clientIdx = args.indexOf("--client");
 const clientFlag = clientIdx !== -1 ? args[clientIdx + 1]?.toLowerCase() : null;
 
@@ -411,6 +411,32 @@ function writeRepoConfig() {
   else if (existsSync(configPath)) return;
   mkdirSync(repoDir, { recursive: true });
   writeJson(configPath, config);
+}
+
+/**
+ * GIT-144: name the project of a repo that has none, so its records do not mix
+ * with other repos' in "default". A store that already holds records there is
+ * left alone: a new name would hide them.
+ */
+function stepProject() {
+  if (projectName) return;
+  const named = namedProject(cwd);
+  if (named) {
+    log(CHECK, `Project: ${named}`);
+    return;
+  }
+  let starterIds = new Set();
+  try {
+    starterIds = new Set(JSON.parse(readFileSync(starterScarsPath, "utf-8")).map((s) => s.id));
+  } catch {
+    // Unreadable: starter lessons then count as records, and nothing is renamed.
+  }
+  projectName = suggestProjectName(cwd, starterIds);
+  if (projectName) {
+    log(CHECK, `${dryRun ? "Would name" : "Named"} this project "${projectName}", after its folder`, "For another name, run npx gitmem-mcp init --project <name>");
+  } else {
+    log(WARN, 'No project name set, so this repo saves to "default"', "To name it, run npx gitmem-mcp init --project <name>. To move records it already has, see npx gitmem-mcp migrate-project --help");
+  }
 }
 
 async function stepMemoryStore() {
@@ -1025,6 +1051,7 @@ async function main() {
 
   const d = _color && !dryRun ? 500 : 0;
 
+  stepProject();
   const r1 = await stepMemoryStore();
   if (r1.done) configured++;
   if (d) await sleep(d);

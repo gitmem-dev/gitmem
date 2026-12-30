@@ -23,6 +23,7 @@ import { hasSupabase } from "../services/tier.js";
 import { isLocalSearchReady, localScarSearch } from "../services/local-vector-search.js";
 import { bm25Search, sharesTopic, type BM25Document } from "../services/bm25.js";
 import { recallExcludedTypes, recallExcludesStarters } from "../services/config.js";
+import { configuredProject } from "../services/project.js";
 import { getGitmemDir } from "../services/gitmem-dir.js";
 import { formatCompact, estimateTokens } from "./format-utils.js";
 import type { FormattableScar } from "./format-utils.js";
@@ -52,7 +53,8 @@ export async function quickRetrieve(
   const matchCount = retrievalLevel === "full" ? 5 : 3;
   const defaultBudget = hasSupabase() ? 4000 : 2000;
   const tokenBudget = options.tokenBudget ?? defaultBudget;
-  const project = options.project ?? ("default" as Project);
+  // Not resolveProject(): in the hook's own process that could adopt an open session.
+  const project = options.project ?? configuredProject().project;
 
   const searchOptions = { excludeTypes: recallExcludedTypes(), excludeStarters: recallExcludesStarters() };
   let scars: FormattableScar[] = [];

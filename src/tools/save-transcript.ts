@@ -10,10 +10,10 @@
 import { detectAgent } from "../services/agent-detection.js";
 import * as supabase from "../services/supabase-client.js";
 import { Timer, buildPerformanceData } from "../services/metrics.js";
-import { getProject } from "../services/session-state.js";
 import type { Project, PerformanceData, PerformanceBreakdown } from "../types/index.js";
 import { writeResult, notStored } from "../services/write-result.js";
 import type { WriteResult } from "../types/index.js";
+import { resolveProject } from "../services/project.js";
 
 export interface SaveTranscriptParams {
   session_id: string;
@@ -62,7 +62,7 @@ export async function saveTranscript(
   // Get agent identity for path organization
   const env = detectAgent();
   const agent = env.agent;
-  const project = params.project || getProject() || "default";
+  const project = resolveProject(params.project);
   const format = params.format || "json";
 
   try {

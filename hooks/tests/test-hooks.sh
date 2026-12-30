@@ -66,7 +66,7 @@ for DIR in "$STATE_ROOT" "$GITMEM_LEGACY_STATE_PARENT"; do
         *) echo "REFUSING TO RUN: $DIR is not under this run's scratch folder"; exit 2 ;;
     esac
 done
-unset GITMEM_ENABLED GITMEM_SERVER_PATH MCP_CONFIG_PATH GITMEM_CLIENT_PID CLAUDE_SESSION_ID
+unset GITMEM_PROJECT GITMEM_ENABLED GITMEM_SERVER_PATH MCP_CONFIG_PATH GITMEM_CLIENT_PID CLAUDE_SESSION_ID
 
 # A PATH holding every command on the current PATH except the ones named.
 path_without() {
@@ -182,6 +182,31 @@ else
          'Contains session_start(project: "acme-hooks")' \
          "$OUTPUT"
 fi
+
+# Test 1.2c (GIT-144): GITMEM_PROJECT wins over the repo's config, the config is
+# found from a subfolder, and the search ends at the repository root. The last
+# case has no jq.
+hint_in() { (cd "$1" && echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null | grep -o 'session_start(.*)' | head -1); }
+expect_hint() { # name, expected, actual
+    if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "$2" "$3"; fi
+}
+export GITMEM_ENABLED=true
+SUB="$TMPDIR/repo-git115/packages/api"
+mkdir -p "$SUB" "$TMPDIR/repo-git115/vendor/lib/.git"
+expect_hint "Project found from a subfolder of the repo" 'session_start(project: "acme-hooks")' "$(hint_in "$SUB")"
+expect_hint "GITMEM_PROJECT wins over the repo's config" 'session_start(project: "from-env")' "$(GITMEM_PROJECT=from-env hint_in "$SUB")"
+expect_hint "A blank GITMEM_PROJECT counts as unset" 'session_start(project: "acme-hooks")' "$(GITMEM_PROJECT=' ' hint_in "$SUB")"
+expect_hint "A repository inside another does not take its project" 'session_start()' "$(hint_in "$TMPDIR/repo-git115/vendor/lib")"
+expect_hint "A quote or a line break in the name cannot leave the instruction" 'session_start(project: "a\" b")' "$(GITMEM_PROJECT=$'a"\nb' hint_in "$SUB")"
+mkdir -p "$HOME/.gitmem" "$HOME/loose"
+echo '{"project":"store-name"}' > "$HOME/.gitmem/config.json"
+expect_hint "The home folder's config is the store's, and is left to the server" 'session_start()' "$(hint_in "$HOME/loose")"
+rm -rf "$HOME/.gitmem" "$HOME/loose"
+if command -v node >/dev/null 2>&1; then
+    NOJQ=$(path_without "$TMPDIR/bin-nojq" jq)
+    expect_hint "Project read without jq" 'session_start(project: "acme-hooks")' "$(PATH="$NOJQ" hint_in "$SUB")"
+fi
+unset GITMEM_ENABLED
 rm -rf "$TMPDIR/repo-git115"
 
 # Test 1.3: Gitmem NOT in .mcp.json (may still detect via disk fallback)

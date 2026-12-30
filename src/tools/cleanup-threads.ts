@@ -10,7 +10,6 @@
 import { v4 as uuidv4 } from "uuid";
 import * as supabase from "../services/supabase-client.js";
 import { hasSupabase, getTableName } from "../services/tier.js";
-import { getProject } from "../services/session-state.js";
 import { computeLifecycleStatus } from "../services/thread-vitality.js";
 import { archiveDormantThreads } from "../services/thread-supabase.js";
 import { loadThreadsFile } from "../services/thread-manager.js";
@@ -24,6 +23,7 @@ import {
 import { wrapDisplay, relativeTime, truncate, productLine, boldText, dimText } from "../services/display-protocol.js";
 import type { Project } from "../types/index.js";
 import type { PerformanceData } from "../services/metrics.js";
+import { resolveProject } from "../services/project.js";
 
 // ---------- Types ----------
 
@@ -124,7 +124,7 @@ export async function cleanupThreads(
 ): Promise<CleanupThreadsResult> {
   const timer = new Timer();
   const metricsId = uuidv4();
-  const project = (params.project || getProject() || "default") as Project;
+  const project = resolveProject(params.project);
 
   if (!hasSupabase() || !supabase.isConfigured()) {
     // Free tier: read threads from local .gitmem/threads.json

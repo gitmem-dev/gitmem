@@ -18,6 +18,7 @@
  * scroll past — so this throws rather than logs.
  */
 
+import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { getHomeGitmemDir } from "../../src/services/gitmem-dir.js";
@@ -32,3 +33,11 @@ if (!resolved.startsWith(tmp)) {
     `store. Refusing to run — check the env block in vitest.config.ts.`
   );
 }
+
+// GIT-144: a call without a project is now answered from GITMEM_PROJECT or the
+// repo's .gitmem config, and the developer's checkout of gitmem has one. Tests
+// about "no project named" must not find it.
+delete process.env.GITMEM_PROJECT;
+const emptyCwd = path.join(path.dirname(resolved), "cwd");
+fs.mkdirSync(emptyCwd, { recursive: true });
+process.cwd = () => emptyCwd;

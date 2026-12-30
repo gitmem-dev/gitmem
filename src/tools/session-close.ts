@@ -21,6 +21,7 @@ import { deduplicateThreadList } from "../services/thread-dedup.js";
 import { syncThreadsToSupabase, loadOpenThreadEmbeddings } from "../services/thread-supabase.js";
 import type { ThreadSyncResult } from "../services/thread-supabase.js";
 import { resolveThreadScope } from "../services/thread-scope.js";
+import { configuredProject } from "../services/project.js";
 import type { Project } from "../types/index.js";
 import {
   validateSessionClose,
@@ -619,7 +620,7 @@ function buildSessionRecord(
     sessionData = {
       id: sessionId,
       agent: agentIdentity,
-      project: "default",
+      project: configuredProject().project,
       session_title: "Retroactive Session",
       session_date: now,
       created_at: now,
@@ -765,7 +766,7 @@ async function captureSessionTranscript(
     }
 
     // Deterministic transcript save — await to guarantee persistence
-    const transcriptProject = isRetroactive ? "default" : (existingSession?.project as string | undefined);
+    const transcriptProject = isRetroactive ? configuredProject().project : (existingSession?.project as string | undefined);
     const saveResult = await saveTranscript({
       session_id: sessionId,
       transcript: transcriptContent,
@@ -1629,7 +1630,7 @@ export async function sessionClose(
   };
 
   if (closeThreads.length > 0) {
-    const closeProject = isRetroactive ? "default" : (existingSession?.project as string | undefined) || "default";
+    const closeProject = isRetroactive ? configuredProject().project : (existingSession?.project as string | undefined) || "default";
     try {
       threadSync = await syncThreadsToSupabase(closeThreads, closeProject, sessionId);
     } catch (err) {
@@ -1701,7 +1702,7 @@ export async function sessionClose(
       // Only where the store is provisioned for transcripts: setup.sql creates
       // neither the storage bucket nor the transcript_chunks table, so on a
       // customer store this wrote to objects that do not exist.
-      const transcriptProject = isRetroactive ? "default" : (existingSession?.project as string | undefined);
+      const transcriptProject = isRetroactive ? configuredProject().project : (existingSession?.project as string | undefined);
       const transcriptStoreReady = hasSupabase() && await storeHasTable(getTableName("transcript_chunks"));
       if (!transcriptStoreReady) {
         console.error("[session_close] Store has no transcript_chunks table; transcript not uploaded");
@@ -1747,7 +1748,7 @@ export async function sessionClose(
     try {
       const endDate = new Date().toISOString();
       const startDate = new Date(Date.now() - 30 * 86400000).toISOString();
-      const project = isRetroactive ? "default" : (existingSession?.project as string | undefined) || "default";
+      const project = isRetroactive ? configuredProject().project : (existingSession?.project as string | undefined) || "default";
       const rawUsages = await queryScarUsageByDateRange(startDate, endDate, project);
       const usages = await enrichScarUsageTitles(rawUsages);
       blindspotSnippet = formatBlindspotSnippet(usages);
@@ -1831,7 +1832,7 @@ export async function sessionClose(
     // scars_to_record may now come from auto-bridge above
     if (params.scars_to_record && params.scars_to_record.length > 0) {
       const project = isRetroactive
-        ? "default"
+        ? configuredProject().project
         : (existingSession!.project as string | undefined);
       getEffectTracker().track("scar_usage", "session_close_batch", () =>
         recordScarUsageBatch({

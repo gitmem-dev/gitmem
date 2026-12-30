@@ -23,7 +23,6 @@ import {
   formatBlindspots,
 } from "../services/analytics.js";
 import { hasSupabase, getTableName } from "../services/tier.js";
-import { getProject } from "../services/session-state.js";
 import {
   Timer,
   recordMetrics,
@@ -33,6 +32,7 @@ import { v4 as uuidv4 } from "uuid";
 import { formatDate } from "../services/timezone.js";
 import type { Project, PerformanceData } from "../types/index.js";
 import type { SummaryAnalytics, BlindspotsData } from "../services/analytics.js";
+import { resolveProject } from "../services/project.js";
 
 // --- Types ---
 
@@ -75,7 +75,7 @@ export async function analyze(params: AnalyzeParams): Promise<AnalyzeResult> {
   const metricsId = uuidv4();
   const lens = params.lens || "summary";
   const days = params.days || 30;
-  const project = params.project || getProject() || "default";
+  const project = resolveProject(params.project);
 
   if (!hasSupabase()) {
     return {

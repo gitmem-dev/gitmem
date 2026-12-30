@@ -12,7 +12,6 @@
 
 import * as supabase from "../services/supabase-client.js";
 import { hasSupabase, getTableName } from "../services/tier.js";
-import { getProject } from "../services/session-state.js";
 import { getStorage } from "../services/storage.js";
 import {
   Timer,
@@ -25,6 +24,7 @@ import { formatTimestamp } from "../services/timezone.js";
 import { wrapDisplay, relativeTime, truncate, SEV, TYPE, productLine, dimText } from "../services/display-protocol.js";
 import { describeRetirement, getRetirements } from "../services/record-lifecycle.js";
 import type { Project, PerformanceBreakdown, PerformanceData } from "../types/index.js";
+import { resolveProject } from "../services/project.js";
 
 // --- Types ---
 
@@ -105,7 +105,7 @@ export async function log(params: LogParams): Promise<LogResult> {
   const metricsId = uuidv4();
 
   const limit = params.limit || 10;
-  const project: Project = params.project || getProject() as Project || "default";
+  const project: Project = resolveProject(params.project);
   const typeFilter = params.learning_type;
   const severityFilter = params.severity;
   const sinceDays = params.since;

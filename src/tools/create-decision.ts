@@ -17,7 +17,6 @@ import { writeTriplesForDecision } from "../services/triple-writer.js";
 import { getEffectTracker } from "../services/effect-tracker.js";
 import { hasSupabase, getTableName } from "../services/tier.js";
 import { getStorage } from "../services/storage.js";
-import { getProject } from "../services/session-state.js";
 import {
   Timer,
   recordMetrics,
@@ -31,6 +30,7 @@ import type {
 import { writeResult, notStored } from "../services/write-result.js";
 import { refreshCaches } from "./retire-record.js";
 import { findReplaceable, retireReplaced, type StoredRecord } from "../services/record-lifecycle.js";
+import { resolveProject } from "../services/project.js";
 
 /**
  * Execute create_decision tool
@@ -54,7 +54,7 @@ export async function createDecision(
     docs_affected: params.docs_affected || [],
     linear_issue: params.linear_issue || null,
     session_id: params.session_id || null,
-    project: params.project || getProject() || "default",
+    project: resolveProject(params.project),
     created_at: new Date().toISOString(),
   };
 
@@ -119,7 +119,7 @@ export async function createDecision(
           docs_affected: params.docs_affected,
           linear_issue: params.linear_issue,
           session_id: params.session_id,
-          project: (params.project || getProject() || "default"),
+          project: resolveProject(params.project),
           agent: getAgentIdentity(),
         })
       );
@@ -155,7 +155,7 @@ export async function createDecision(
       phase_tag: "decision_capture",
       linear_issue: params.linear_issue,
       metadata: {
-        project: params.project || getProject() || "default",
+        project: resolveProject(params.project),
         alternatives_count: (params.alternatives_considered || []).length,
         write_path: "directUpsert",
       },

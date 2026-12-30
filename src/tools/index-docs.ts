@@ -16,9 +16,9 @@ import {
   getIndexStats,
   clearDocIndex,
 } from "../services/doc-index.js";
-import { getProject } from "../services/session-state.js";
 import { wrapDisplay, productLine, dimText } from "../services/display-protocol.js";
 import type { Project } from "../types/index.js";
+import { resolveProject } from "../services/project.js";
 
 export interface IndexDocsParams {
   directory: string;
@@ -43,7 +43,7 @@ export interface IndexDocsResult {
 
 export async function indexDocs(params: IndexDocsParams): Promise<IndexDocsResult> {
   const directory = params.directory;
-  const project: string = params.project || (getProject() as string) || "default";
+  const project: string = resolveProject(params.project);
   const exclude = params.exclude || ["_archive", "node_modules", ".git"];
   const force = params.force || false;
 

@@ -40,7 +40,7 @@ async function startServer(delayMs = 0) {
     cwd: home,
     stdio: ["pipe", "pipe", "pipe"],
     env: {
-      PATH: process.env.PATH, HOME: home, GITMEM_DIR: join(home, ".gitmem"), GITMEM_TIER: "pro", GITMEM_SEARCH_MODE: "local",
+      PATH: process.env.PATH, HOME: home, USERPROFILE: home, GITMEM_DIR: join(home, ".gitmem"), GITMEM_TIER: "pro", GITMEM_SEARCH_MODE: "local",
       SUPABASE_URL: `http://127.0.0.1:${(store!.address() as AddressInfo).port}`, SUPABASE_SERVICE_ROLE_KEY: "test-key",
     },
   });

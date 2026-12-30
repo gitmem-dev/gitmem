@@ -55,7 +55,7 @@ for (const target of STORES) {
         homes.push(home);
       }
       client = await createMcpClient({
-        HOME: home,
+        HOME: home, USERPROFILE: home,
         GITMEM_HOME: "",
         GITMEM_DIR: join(home, ".gitmem"),
         GITMEM_TIER: store ? "pro" : "free",

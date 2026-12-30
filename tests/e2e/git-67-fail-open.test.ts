@@ -89,7 +89,7 @@ describe("GIT-67: no active session", () => {
     mcp = await createMcpClient({
       ...createOutageEnv(),
       GITMEM_DIR: dir,
-      HOME: dir,
+      HOME: dir, USERPROFILE: dir,
     });
   });
 
@@ -145,7 +145,7 @@ describe("GIT-67 / R4: healthy session, unreachable durable store", () => {
     mcp = await createMcpClient({
       ...createOutageEnv(),
       GITMEM_DIR: dir,
-      HOME: dir,
+      HOME: dir, USERPROFILE: dir,
     });
 
     // A genuinely healthy session. Only the store is dead.
@@ -194,7 +194,7 @@ describe("GIT-63 / R2: dedup refuses rather than discarding", () => {
     mcp = await createMcpClient({
       ...createOutageEnv(),
       GITMEM_DIR: dir,
-      HOME: dir,
+      HOME: dir, USERPROFILE: dir,
     });
     await callTool(mcp.client, "session_start", {
       agent_identity: "cli",
@@ -263,7 +263,7 @@ describe("R5: free tier writes without a session, and says so", () => {
       SUPABASE_URL: "",
       SUPABASE_SERVICE_ROLE_KEY: "",
       GITMEM_DIR: dir,
-      HOME: dir,
+      HOME: dir, USERPROFILE: dir,
     });
   });
 

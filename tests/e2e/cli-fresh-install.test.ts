@@ -60,7 +60,7 @@ async function runGitmem(
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const env = {
     ...process.env,
-    HOME: SANDBOX_HOME,
+    HOME: SANDBOX_HOME, USERPROFILE: SANDBOX_HOME,
     GITMEM_DIR: "",
     GITMEM_HOME: "",
     // Ensure free tier unless overridden
@@ -230,7 +230,7 @@ describe.skipIf(process.platform === "win32")("Fresh Install: init keeps config.
     writeFileSync(configPath, JSON.stringify({ feedback_enabled: false }));
     chmodSync(configPath, 0o644);
 
-    const { exitCode } = await runGitmem(["init", "--yes", "--interactive"], { cwd, env: { HOME: home } });
+    const { exitCode } = await runGitmem(["init", "--yes", "--interactive"], { cwd, env: { HOME: home, USERPROFILE: home } });
 
     expect(exitCode).toBe(0);
     expect(statSync(configPath).mode & 0o777).toBe(0o600);
@@ -240,7 +240,7 @@ describe.skipIf(process.platform === "win32")("Fresh Install: init keeps config.
   it("creates a missing store config.json at 0600 (AC-16.2)", async () => {
     rmSync(configPath, { force: true });
 
-    const { exitCode } = await runGitmem(["init", "--yes", "--interactive"], { cwd, env: { HOME: home } });
+    const { exitCode } = await runGitmem(["init", "--yes", "--interactive"], { cwd, env: { HOME: home, USERPROFILE: home } });
 
     expect(exitCode).toBe(0);
     expect(existsSync(configPath)).toBe(true);
@@ -402,7 +402,7 @@ describe("Fresh Install: MCP Server Lifecycle", () => {
     mcp = await createMcpClient(
       {
         ...createTierEnv("free"),
-        HOME: SANDBOX_HOME,
+        HOME: SANDBOX_HOME, USERPROFILE: SANDBOX_HOME,
         GITMEM_DIR: "",
         GITMEM_HOME: "",
       },
@@ -524,7 +524,7 @@ describe("Fresh Install: Hook Script Output", () => {
             ...process.env,
             GITMEM_ENABLED: "true",
             GITMEM_LEGACY_STATE_PARENT: join(TEST_DIR, "legacy-tmp"),
-            HOME: TEST_DIR,
+            HOME: TEST_DIR, USERPROFILE: TEST_DIR,
           },
           timeout: 10_000,
         }
@@ -572,7 +572,7 @@ describe("Fresh Install: Hook Script Output", () => {
           cwd: cleanDir,
           env: {
             PATH: "/usr/bin:/bin",
-            HOME: cleanDir,
+            HOME: cleanDir, USERPROFILE: cleanDir,
             GITMEM_LEGACY_STATE_PARENT: join(TEST_DIR, "legacy-tmp"),
           },
           timeout: 10_000,
@@ -613,7 +613,7 @@ describe("Fresh Install: Hook Script Output", () => {
           env: {
             ...process.env,
             GITMEM_LEGACY_STATE_PARENT: join(TEST_DIR, "legacy-tmp"),
-            HOME: TEST_DIR,
+            HOME: TEST_DIR, USERPROFILE: TEST_DIR,
             // GIT-99: the hook reads the registry from the server's root, not
             // its cwd; name the test's root explicitly.
             GITMEM_DIR: join(sessionDir, ".gitmem"),

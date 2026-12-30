@@ -30,7 +30,7 @@ function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && !/^(GITMEM_|SUPABASE_|OPENAI_|OPENROUTER_|NO_COLOR)/.test(k)) env[k] = v;
   }
-  return { ...env, HOME: home, GITMEM_DIR: "", GITMEM_HOME: "", GITMEM_TIER: "free", SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", ...extra };
+  return { ...env, HOME: home, USERPROFILE: home, GITMEM_DIR: "", GITMEM_HOME: "", GITMEM_TIER: "free", SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", ...extra };
 }
 const init = async (...args: string[]) =>
   (await execFile("node", [GITMEM_BIN, "init", "--yes", "--client", "claude", ...args], { cwd: repo, env: cleanEnv(), timeout: 60_000 })).stdout;

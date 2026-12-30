@@ -89,11 +89,13 @@ jobs:
       - name: Dependency audit (no unused deps)
         run: npx depcheck --ignores="@types/*" --json | node -e "const d=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')); const unused=d.dependencies||[]; if(unused.length){console.error('Unused dependencies:',unused);process.exit(1)}"
 
-  # GIT-136: the unit suite on Windows, where users run the server too. Not in
-  # publish's needs yet: written without a Windows machine, so its first runs
-  # may show failures nobody could see before. Add it there once it is green.
-  unit-windows:
+  # GIT-136: customers run gitmem on Windows, so a release needs this job too.
+  # It covers what they use: the server, the CLI from a fresh install, and the
+  # hooks in Git Bash, which is where Claude Code runs them. Every step runs
+  # even when an earlier one failed, so one run shows all there is to fix.
+  windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -110,6 +112,32 @@ jobs:
 
       - name: Unit tests
         run: npm run test:unit
+
+      - name: The built server answers over stdio
+        if: ${{ !cancelled() }}
+        env:
+          GITMEM_TIER: free
+        run: npx vitest run --config vitest.smoke.config.ts tests/smoke/smoke-free.test.ts
+
+      - name: Fresh install, CLI, sessions and hooks end to end (free tier)
+        if: ${{ !cancelled() }}
+        run: >-
+          npx vitest run --config vitest.e2e.config.ts
+          tests/e2e/cli-fresh-install.test.ts
+          tests/e2e/free-tier.test.ts
+          tests/e2e/git-67-fail-open.test.ts
+          tests/e2e/git-89-session-identity.test.ts
+          tests/e2e/git-115-fresh-install.test.ts
+          tests/e2e/git-120-hooks-merge.test.ts
+          tests/e2e/git-137-one-call-close.test.ts
+          tests/e2e/git-138-hook-state.test.ts
+          tests/e2e/git-139-stranded-store.test.ts
+          tests/e2e/od-684-less-noise.test.ts
+
+      - name: Hook tests in Git Bash
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash hooks/tests/test-hooks.sh
 
   # GIT-83 / GIT-112: the hook suite on a runner WITHOUT jq (or ps). The hooks
   # fall back to node and bash builtins there; on 1.10.0 that fallback left
@@ -251,7 +279,7 @@ jobs:
   # npmjs.com trusts gitmem-dev/gitmem + the filename ci.yml, so renaming this
   # file breaks publishing until the trusted publisher is recreated there.
   publish:
-    needs: [build, hooks-without-jq, hooks-macos, venue-gate]
+    needs: [build, hooks-without-jq, hooks-macos, windows, venue-gate]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:

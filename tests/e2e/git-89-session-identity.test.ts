@@ -74,7 +74,7 @@ describe("GIT-89: session identity survives an MCP server restart", () => {
     root = mkdtempSync(join(tmpdir(), "gitmem-git89-e2e-"));
     // Isolate the store: this suite must never touch the developer's real
     // .gitmem, and must not depend on what happens to be in it (GIT-92).
-    env = { ...createTierEnv("free"), GITMEM_DIR: root, HOME: root };
+    env = { ...createTierEnv("free"), GITMEM_DIR: root, HOME: root, USERPROFILE: root };
     mcp = await createMcpClient(env, { cwd: root });
   });
 

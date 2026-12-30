@@ -49,7 +49,7 @@ describe("Free Tier E2E", () => {
     const env = {
       ...createTierEnv("free"),
       GITMEM_DIR: TEST_GITMEM_DIR,
-      HOME: TEST_GITMEM_DIR, // Ensure .gitmem goes to test dir
+      HOME: TEST_GITMEM_DIR, USERPROFILE: TEST_GITMEM_DIR, // Ensure .gitmem goes to test dir
     };
 
     mcpClient = await createMcpClient(env);
@@ -352,7 +352,7 @@ describe("Free Tier - Recall → Confirm Scars Flow", () => {
     const env = {
       ...createTierEnv("free"),
       GITMEM_DIR: TEST_GITMEM_DIR,
-      HOME: TEST_GITMEM_DIR,
+      HOME: TEST_GITMEM_DIR, USERPROFILE: TEST_GITMEM_DIR,
     };
     mcpClient = await createMcpClient(env);
   }, 30_000);

@@ -87,7 +87,7 @@ describe("GIT-128: two clients on one machine", () => {
     home = mkdtempSync(join(tmpdir(), "gitmem-git128-e2e-"));
     env = {
       ...(process.env as Record<string, string>),
-      HOME: home, GITMEM_HOME: home, GITMEM_DIR: "",
+      HOME: home, USERPROFILE: home, GITMEM_HOME: home, GITMEM_DIR: "",
       SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", GITMEM_API_KEY: "", GITMEM_TIER: "free",
       CLAUDE_CODE_ENTRYPOINT: "cli",
     };

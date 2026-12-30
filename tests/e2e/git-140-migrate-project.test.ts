@@ -49,7 +49,7 @@ for (const target of STORES) {
     let repo = "";
 
     const env = (extra: Record<string, string> = {}): Record<string, string> => ({
-      HOME: home,
+      HOME: home, USERPROFILE: home,
       GITMEM_HOME: "",
       GITMEM_DIR: join(home, ".gitmem"),
       GITMEM_CACHE_DIR: join(home, "result-cache"),

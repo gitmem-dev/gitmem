@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dismissing a scar that does not apply takes 20 characters instead of 50.** `APPLYING` and `REFUTED` still need 50.
   (GIT-68)
 
+## [1.13.0] - 2026-12-29
+
 Update the package and restart your editor. Nothing to change on the database, on any version since 1.8.0.
 
 ### Added

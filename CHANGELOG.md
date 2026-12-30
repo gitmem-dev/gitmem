@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two chats in the same project no longer share one gitmem session.** The Claude desktop app and Cursor run one gitmem
+  server for all of their chats, so a second chat in a project joined the first one's session: their recalls, threads and
+  closing notes were mixed, and closing one closed both. Each chat now has its own. Terminals each have their own server
+  and work as before. (GIT-103)
+- **One chat's unconfirmed scar no longer blocks another chat's push.** On Windows this happened between terminals too.
+  (GIT-103)
+- **A call that could belong to more than one chat is refused, with the open sessions listed.** gitmem used to take it as
+  coming from the chat that started last. (GIT-103)
+- **Records a chat files through a second gitmem server go to that chat's session and project.** (GIT-103)
+
+### Changed
+
+- **`session_start` takes a `chat_id`**, and every tool that works on a session takes `gitmem_session_id`. The session
+  start hook tells your agent to pass both. Run `npx gitmem-mcp init` again in each repo to get the new hooks. (GIT-103)
+
 ### Security
 
 - **The MCP SDK is now at least 1.32.3.** Older versions are flagged by scanners. The flaws are in its web server and login

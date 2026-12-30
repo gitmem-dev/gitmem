@@ -13,6 +13,7 @@ import {
   hasFullAliases,
 } from "../services/tier.js";
 import { closingReflectionSchema } from "../constants/closing-questions.js";
+import { takesSessionId } from "../services/call-session.js";
 
 /**
  * session_close and its two aliases take the same parameters (GIT-137). The
@@ -263,6 +264,10 @@ export const TOOLS = [
         force: {
           type: "boolean",
           description: "Force create new session even if one already exists",
+        },
+        chat_id: {
+          type: "string",
+          description: "Identifies this chat, so that chats sharing one gitmem server each get their own session. Pass the id the SessionStart hook gives. Without one, make up a short unique id and pass the same one whenever you call session_start in this chat.",
         },
       },
     },
@@ -2740,6 +2745,25 @@ export const ARCHIVE_TOOL_NAMES = new Set([
   "archive_learning", "gitmem-al", "gm-archive",
 ]);
 
+/** GIT-103: every tool that acts on the caller's session takes its id. */
+const SESSION_AWARE_TOOLS = TOOLS.map((tool) => {
+  const properties: Record<string, unknown> = tool.inputSchema.properties ?? {};
+  if (!takesSessionId(tool.name) || "gitmem_session_id" in properties) return tool;
+  return {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...properties,
+        gitmem_session_id: {
+          type: "string",
+          description: "Your session id from session_start. Pass it when other chats may share this gitmem server.",
+        },
+      },
+    },
+  };
+});
+
 /**
  * Get tools registered for the current tier.
  * Free: core tools only (7 canonical + aliases)
@@ -2748,7 +2772,7 @@ export const ARCHIVE_TOOL_NAMES = new Set([
  */
 export function getRegisteredTools() {
   const showAliases = hasFullAliases();
-  return TOOLS.filter(tool => {
+  return SESSION_AWARE_TOOLS.filter(tool => {
     // Filter aliases unless GITMEM_FULL_ALIASES=1
     if (!showAliases && ALIAS_TOOL_NAMES.has(tool.name)) {
       return false;

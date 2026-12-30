@@ -204,18 +204,18 @@ mkdir -p "$TMPDIR/repo-git115/.gitmem"
 cp "$TMPDIR/.mcp.json" "$TMPDIR/repo-git115/.mcp.json"
 echo '{"project":"acme-hooks"}' > "$TMPDIR/repo-git115/.gitmem/config.json"
 OUTPUT=$(cd "$TMPDIR/repo-git115" && echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null)
-if echo "$OUTPUT" | grep -q 'session_start(project: "acme-hooks")'; then
+if echo "$OUTPUT" | grep -q 'session_start(project: "acme-hooks", chat_id: "'; then
     pass "Project hint read from the repo's .gitmem/config.json"
 else
     fail "Project hint read from the repo's .gitmem/config.json" \
-         'Contains session_start(project: "acme-hooks")' \
+         'Contains session_start(project: "acme-hooks", chat_id: ' \
          "$OUTPUT"
 fi
 
 # Test 1.2c (GIT-144): GITMEM_PROJECT wins over the repo's config, the config is
 # found from a subfolder, and the search ends at the repository root. The last
 # case has no jq.
-hint_in() { (cd "$1" && echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null | grep -o 'session_start(.*)' | head -1); }
+hint_in() { (cd "$1" && echo "$IN" | bash "$SCRIPT_DIR/scripts/session-start.sh" 2>/dev/null | grep -o 'session_start(.*)' | head -1 | sed -E 's/(, )?chat_id: "[^"]*"//'); }
 expect_hint() { # name, expected, actual
     if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "$2" "$3"; fi
 }
@@ -1068,6 +1068,48 @@ create_session_data "legacy" "[$SCAR_A]" "[]"
 OUT=$(echo "$PUSH" | GITMEM_CLIENT_PID=1111 bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
 echo "$OUT" | grep -q '"decision": "block"' && pass "legacy entry without client_pid is still gated" \
     || fail "legacy entry gated" "block" "$OUT"
+
+# GIT-103: two chats of one client. The desktop app looks like this, and so does
+# Windows, where the client is not known at all.
+chat_push() { printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' "$1"; }
+two_chat_registry() { # the client_pid field, or nothing
+    remove_session_registry
+    mkdir -p "$TMPDIR/.gitmem"
+    cat > "$TMPDIR/.gitmem/active-sessions.json" <<REG
+{"sessions":[
+ {"session_id":"sess-a","started_at":"2026-01-01T00:00:00Z","hostname":"$HOST_NOW","pid":$LIVE_PID,$1"chat_id":"chat-a"},
+ {"session_id":"sess-b","started_at":"2026-01-01T00:05:00Z","hostname":"$HOST_NOW","pid":$LIVE_PID,$1"chat_id":"chat-b"}
+]}
+REG
+    create_session_data "sess-a" "[$SCAR_A]" "[]"
+    create_session_data "sess-b" "[$SCAR_B]" "[$CONF_B]"
+}
+two_chats() { # name, client_pid field, PATH
+    two_chat_registry "$2"
+    OUT=$(chat_push chat-a | PATH="$3" GITMEM_CLIENT_PID=1111 bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
+    echo "$OUT" | grep -q "Scar A" && pass "$1: a chat's own unconfirmed scar blocks its push" \
+        || fail "$1: own scar" "block naming Scar A" "$OUT"
+    OUT=$(chat_push chat-b | PATH="$3" GITMEM_CLIENT_PID=1111 bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
+    [ -z "$OUT" ] && pass "$1: another chat's does not" || fail "$1: other chat's scar" "empty output" "$OUT"
+    OUT=$(chat_push chat-c | PATH="$3" GITMEM_CLIENT_PID=1111 bash "$SCRIPT_DIR/scripts/recall-check.sh" 2>/dev/null)
+    [ -z "$OUT" ] && pass "$1: a chat with no session is not held up" || fail "$1: no session" "empty output" "$OUT"
+}
+two_chats "one client" '"client_pid":1111,' "$PATH"
+two_chats "client not known" '' "$PATH"
+if command -v node >/dev/null 2>&1; then
+    two_chats "without jq" '' "$(path_without "$TMPDIR/bin-nojq" jq)"
+fi
+
+# The end of a chat is marked for the server, only when it leaves a session open.
+two_chat_registry ''
+echo '{"session_id":"chat-a","reason":"other"}' | bash "$SCRIPT_DIR/scripts/session-end.sh"
+echo '{"session_id":"chat-c","reason":"other"}' | bash "$SCRIPT_DIR/scripts/session-end.sh"
+[ -f "$TMPDIR/.gitmem/hook-state/chat-a.ended" ] && [ ! -e "$TMPDIR/.gitmem/hook-state/chat-c.ended" ] \
+    && pass "a chat that ends with its session open is marked as over" \
+    || fail "ended marker" "chat-a.ended only" "$(ls "$TMPDIR/.gitmem/hook-state" 2>&1)"
+echo '{"session_id":"chat-a","source":"resume"}' | GITMEM_ENABLED=true bash "$SCRIPT_DIR/scripts/session-start.sh" >/dev/null 2>&1
+[ ! -e "$TMPDIR/.gitmem/hook-state/chat-a.ended" ] && pass "and no longer, once it is resumed" \
+    || fail "ended marker removed" "no chat-a.ended" "still there"
 
 # Detection without the override: the hook's client is its nearest non-shell
 # ancestor. A node process stands in for Claude Code: it registers sessions with

@@ -213,20 +213,23 @@ if [ "$GITMEM_DETECTED" = "true" ]; then
     # Otherwise session_start decides: it also knows the store's own setting.
     PROJECT=$(gitmem_project)
 
+    # GIT-103: and the chat, always. The desktop app runs one gitmem server for
+    # all of its chats; the id gives each its own session, and gives this chat
+    # the same one back after a compaction.
+    START_ARGS=""
     if [ -n "$PROJECT" ]; then
         echo "[$(date)] Project: ${PROJECT}" >> "$PLUGIN_LOG" 2>/dev/null || true
-        cat <<HOOK_MSG
-SESSION START — ACTIVE
-
-Call mcp__gitmem__session_start(project: "$(gitmem_json_escape "$PROJECT")") as your FIRST tool call.
-HOOK_MSG
-    else
-        cat <<'HOOK_MSG'
-SESSION START — ACTIVE
-
-Call mcp__gitmem__session_start() as your FIRST tool call.
-HOOK_MSG
+        START_ARGS="project: \"$(gitmem_json_escape "$PROJECT")\""
     fi
+    if [ -n "$STATE_DIR" ]; then
+        rm -f "$STATE_DIR.ended"
+        START_ARGS="${START_ARGS:+$START_ARGS, }chat_id: \"${STATE_DIR##*/}\""
+    fi
+    cat <<HOOK_MSG
+SESSION START — ACTIVE
+
+Call mcp__gitmem__session_start($START_ARGS) as your FIRST tool call.
+HOOK_MSG
 
     cat <<'HOOK_MSG2'
 
@@ -234,6 +237,8 @@ IMPORTANT:
 - Do NOT respond to the user until session_start completes.
 - Do NOT diagnose tool availability — gitmem tools are loaded via --mcp-config.
 - If session_start fails, report the error directly instead of investigating.
+- Pass the session id it returns as gitmem_session_id to the gitmem tools that
+  take one. Other chats can share this gitmem server.
 
 You have persistent memory. session_start just loaded context from your last
 session — open threads, recent decisions, what was learned. This compounds

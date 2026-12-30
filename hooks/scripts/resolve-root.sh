@@ -34,11 +34,22 @@ elif [ -n "${GITMEM_HOME:-}" ]; then
 else
     _gitmem_root="$HOME/.gitmem"
 fi
+# GIT-136: on Windows the hooks run in Git Bash, and these variables may hold
+# C:\Users\me\.gitmem. That was taken for a relative path. bash, jq and node all
+# accept C:/Users/me/.gitmem.
+case "${OSTYPE:-}" in
+    msys*|cygwin*) _gitmem_windows=1; _gitmem_root="${_gitmem_root//\\//}" ;;
+    *) _gitmem_windows="" ;;
+esac
 # Absolute, without requiring the directory to exist yet.
-case "$_gitmem_root" in
-    /*) ;;
+case "$_gitmem_windows$_gitmem_root" in
+    /*|1/*|1[A-Za-z]:/*) ;;
     *) _gitmem_root="$PWD/$_gitmem_root" ;;
 esac
+if [ -n "$_gitmem_windows" ] && command -v cygpath >/dev/null 2>&1; then
+    # /c/Users/me means nothing to node.
+    _gitmem_root=$(cygpath -m "$_gitmem_root" 2>/dev/null || printf '%s' "$_gitmem_root")
+fi
 GITMEM_ROOT="${_gitmem_root%/}"
 unset _gitmem_root
 GITMEM_ACTIVE_SESSIONS="$GITMEM_ROOT/active-sessions.json"
@@ -48,7 +59,15 @@ GITMEM_ACTIVE_SESSIONS="$GITMEM_ROOT/active-sessions.json"
 # /proc tells them apart on Linux, `ps` (always present on macOS) elsewhere.
 # GIT-116: this used to match kill's English error text, which a non-English
 # locale changes.
+# GIT-136: Git Bash numbers its processes itself, so there `kill -0` and /proc
+# do not know the server's Windows pid. Every session looked dead and the hooks
+# did nothing. node sees Windows pids; without node the entry is kept.
 gitmem_pid_alive() {
+    if [ -n "$_gitmem_windows" ]; then
+        command -v node >/dev/null 2>&1 || return 0
+        node -e 'try { process.kill(Number(process.argv[1]), 0) } catch (e) { process.exit(e.code === "EPERM" ? 0 : 1) }' "$1" 2>/dev/null
+        return
+    fi
     kill -0 "$1" 2>/dev/null && return 0
     if [ -d /proc/self ]; then
         [ -d "/proc/$1" ] && return 0 || return 1

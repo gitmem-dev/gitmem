@@ -24,6 +24,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quiet mode.** `GITMEM_QUIET=1` drops the color, the logo and the instruction to repeat every result word for word.
   The content is the same. (OD-684)
 
+### Fixed
+
+Windows. These come from reading the code and from tests that imitate Windows, not from a Windows machine. **Run
+`npx gitmem-mcp init` again in each repo:** the hook scripts there are copies.
+
+- **The hooks work in Git Bash.** They took every running session for a dead one, so the check before a push and the
+  close reminder never appeared. `GITMEM_DIR` and `GITMEM_HOME` may now hold a path like `C:\Users\me`. (GIT-136)
+- **Search results are cached.** The cache used file names Windows does not allow, so nothing was ever kept. The cache
+  is now in your user folder instead of `C:\tmp`. (GIT-136)
+- **A file that is open elsewhere for a moment no longer loses a confirmation.** gitmem tries again for about half a
+  second when a hook or a virus scanner is reading its files. (GIT-136)
+- **`session_close` finds the Claude Code transcript**, also on macOS and Linux when the folder path has a dot or an
+  underscore in it. (GIT-136)
+- **`index_docs` splits files with Windows line endings at their headings.** Re-index with `force` for files that have
+  not changed. (GIT-136)
+- **User names in paths on drives other than C: are removed** from diagnostics and feedback. (GIT-136)
+
 ## [1.13.1] - 2026-12-29
 
 Update the package, run `npx gitmem-mcp init` again in each repo, and restart your editor. Nothing to change on the

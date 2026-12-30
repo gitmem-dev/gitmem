@@ -573,7 +573,7 @@ describe("findResumableSessionOnDisk (GIT-89)", () => {
     // GIT-20: never resume another process's session. This is what keeps
     // GIT-19..23 multi-session resolution intact now that PID is not identity.
     seedDiskOnlySession("11111111-1111-1111-1111-111111111111", {
-      pid: 1, // init — alive, and definitely not us
+      pid: process.ppid, // alive, and not us (pid 1 is not alive on Windows)
     });
 
     expect(findResumableSessionOnDisk()).toBeNull();
@@ -581,7 +581,7 @@ describe("findResumableSessionOnDisk (GIT-89)", () => {
 
   it("resolves its own orphan while leaving a live neighbour alone", () => {
     seedDiskOnlySession("11111111-1111-1111-1111-111111111111", {
-      pid: 1, // another live server's session
+      pid: process.ppid, // another live server's session
       started_at: new Date().toISOString(),
     });
     seedDiskOnlySession("22222222-2222-2222-2222-222222222222", {
@@ -600,7 +600,7 @@ describe("findResumableSessionOnDisk (GIT-89)", () => {
         "utf-8"
       )
     );
-    expect(neighbour.pid).toBe(1);
+    expect(neighbour.pid).toBe(process.ppid);
   });
 
   it("ignores sessions from other hosts", () => {

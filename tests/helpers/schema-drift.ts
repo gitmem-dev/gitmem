@@ -385,7 +385,7 @@ export function scanSources(srcDir: string, exclude: (file: string) => boolean =
   walk(srcDir);
 
   for (const file of files) {
-    const rel = path.relative(path.dirname(srcDir), file);
+    const rel = path.relative(path.dirname(srcDir), file).replace(/\\/g, "/");
     if (exclude(rel)) continue;
     const sf = ts.createSourceFile(file, fs.readFileSync(file, "utf-8"), ts.ScriptTarget.Latest, true);
     const visit = (n: ts.Node): void => {
@@ -589,7 +589,7 @@ export function scanRpcNames(srcDir: string): { refs: RpcRef[]; unresolved: Unre
   };
   walk(srcDir);
   for (const file of files) {
-    const rel = path.relative(path.dirname(srcDir), file);
+    const rel = path.relative(path.dirname(srcDir), file).replace(/\\/g, "/");
     const sf = ts.createSourceFile(file, fs.readFileSync(file, "utf-8"), ts.ScriptTarget.Latest, true);
     const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart()).line + 1;
     const dynamicSites: ts.Node[] = [];

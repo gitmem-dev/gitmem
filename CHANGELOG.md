@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Container scans no longer flag zod.** gitmem now uses zod 4.6.6 or later, the first version with the fix for
   GHSA-mrhx-c7xc-m3w5 (CVE-2023-54404). You can drop the ignore entry from your scanner. Nothing changes in how tools
   read their input; messages about wrong input are worded a little differently. (GIT-146)
+- **`uuid` is no longer a dependency.** Scans flagged it as well, for GHSA-w5hq-g745-h8pq. gitmem never used the affected
+  part, and now makes its IDs with Node itself. (GIT-146)
 
 ## [1.13.1] - 2026-12-29
 

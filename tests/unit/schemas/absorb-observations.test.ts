@@ -68,7 +68,7 @@ describe("ObservationSchema", () => {
       severity: "info",
     });
     expect(result.success).toBe(false);
-    expect(result.error?.errors[0].message).toContain("source is required");
+    expect(result.error?.issues[0].message).toContain("source is required");
   });
 
   it("rejects missing text", () => {
@@ -86,7 +86,7 @@ describe("ObservationSchema", () => {
       severity: "info",
     });
     expect(result.success).toBe(false);
-    expect(result.error?.errors[0].message).toContain("text is required");
+    expect(result.error?.issues[0].message).toContain("text is required");
   });
 
   it("rejects missing severity", () => {
@@ -167,7 +167,7 @@ describe("AbsorbObservationsParamsSchema", () => {
       observations: [],
     });
     expect(result.success).toBe(false);
-    expect(result.error?.errors[0].message).toContain("at least one observation");
+    expect(result.error?.issues[0].message).toContain("at least one observation");
   });
 
   it("rejects missing observations", () => {

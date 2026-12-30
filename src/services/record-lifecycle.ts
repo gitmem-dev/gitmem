@@ -17,7 +17,7 @@
  * row above is all there is, and readers of decisions have to look for it.
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import * as supabase from "./supabase-client.js";
 import { supportedColumns } from "./store-columns.js";
 import { getAgentIdentity } from "./agent-detection.js";

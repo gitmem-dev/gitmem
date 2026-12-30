@@ -12,7 +12,7 @@
  * Performance target: <500ms (in-memory + optional upsert)
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { wrapDisplay } from "../services/display-protocol.js";
 import { addObservations, getObservations, getCurrentSession } from "../services/session-state.js";
 import { hasSupabase, getTableName } from "../services/tier.js";

@@ -11,7 +11,7 @@
  * Performance target: <500ms (Supabase query with fallback)
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { hasSupabase, getTableName } from "../services/tier.js";
 import { getThreads, getProject } from "../services/session-state.js";
 import { aggregateThreads, loadThreadsFile, mergeThreadStates } from "../services/thread-manager.js";

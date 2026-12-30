@@ -20,7 +20,7 @@ import {
   buildPerformanceData,
   buildComponentPerformance,
 } from "../services/metrics.js";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import { formatTimestamp } from "../services/timezone.js";
 import { wrapDisplay, relativeTime, truncate, SEV, TYPE, productLine, dimText } from "../services/display-protocol.js";
 import { describeRetirement, getRetirements } from "../services/record-lifecycle.js";

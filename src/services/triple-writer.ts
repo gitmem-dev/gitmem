@@ -10,7 +10,7 @@
  * - Uses directUpsert pattern from supabase-client.ts
  */
 
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "crypto";
 import * as supabase from "./supabase-client.js";
 import { hasSupabase, getTableName } from "./tier.js";
 

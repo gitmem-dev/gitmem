@@ -117,7 +117,7 @@ describe("CreateLearningParamsSchema", () => {
         // Missing severity
       });
       expect(result.success).toBe(false);
-      expect(result.error?.errors.some((e) => e.path.includes("severity"))).toBe(true);
+      expect(result.error?.issues.some((e) => e.path.includes("severity"))).toBe(true);
     });
 
     it("rejects scar without counter_arguments", () => {
@@ -129,7 +129,7 @@ describe("CreateLearningParamsSchema", () => {
         // Missing counter_arguments
       });
       expect(result.success).toBe(false);
-      expect(result.error?.errors.some((e) => e.path.includes("counter_arguments"))).toBe(true);
+      expect(result.error?.issues.some((e) => e.path.includes("counter_arguments"))).toBe(true);
     });
 
     it("rejects scar with only 1 counter_argument", () => {
@@ -141,7 +141,7 @@ describe("CreateLearningParamsSchema", () => {
         counter_arguments: ["Only one argument"],
       });
       expect(result.success).toBe(false);
-      expect(result.error?.errors.some((e) =>
+      expect(result.error?.issues.some((e) =>
         e.message.includes("at least 2 counter_arguments")
       )).toBe(true);
     });

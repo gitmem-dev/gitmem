@@ -37,10 +37,6 @@ vi.mock("../../../src/services/metrics.js", async (importOriginal) => {
   };
 });
 
-vi.mock("uuid", () => ({
-  v4: vi.fn(() => "test-uuid-absorb"),
-}));
-
 // Mock session-state with real-ish behavior
 const mockObservations: unknown[] = [];
 vi.mock("../../../src/services/session-state.js", () => ({

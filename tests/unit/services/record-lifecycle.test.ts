@@ -127,6 +127,14 @@ describe("retiring several at once", () => {
   });
 });
 
+it("says how far an undo got when the store fails part way", async () => {
+  const batch = await retireBatch([await findRecord(id(4)), await findRecord(id(1))], { evidence: "fixed" });
+  store.failPatchOf = "gitmem_learnings";
+  await expect(reopenBatch(batch)).rejects.toThrow(/1 of 2 were reopened.*again.*patch refused/);
+  store.failPatchOf = null;
+  expect((await reopenBatch(batch)).map((r) => r.id)).toEqual([id(1)]);
+});
+
 describe("amendments", () => {
   it("ignores a link it cannot read, and reads text over several lines", async () => {
     const row = (n: number, subject: string) => ({

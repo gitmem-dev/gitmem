@@ -374,10 +374,15 @@ export async function reopenBatch(batch: string): Promise<StoredRecord[]> {
     : (await getStorage().query<LinkRow>(LINK_TABLE, {})).filter((r) => r.source_type === ACTIVE && r.domain?.includes(tag));
   if (links.length === 0) throw new LifecycleError(`Nothing is retired under batch ${id}.`);
   const records: StoredRecord[] = [];
-  for (const link of links) {
-    const record = await findRecord(link.object);
-    await reopenRecord(record);
-    records.push(record);
+  try {
+    for (const link of links) {
+      const record = await findRecord(link.object);
+      await reopenRecord(record);
+      records.push(record);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${records.length} of ${links.length} were reopened. Run it again for the rest. ${message}`);
   }
   return records;
 }

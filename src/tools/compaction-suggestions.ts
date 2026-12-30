@@ -2,8 +2,8 @@
  * compaction_suggestions Tool (GIT-147)
  *
  * Shows which learnings and decisions could be retired, and why. It changes
- * nothing: each suggestion ends with the retire_record call that would act on
- * it, for after somebody has read the records.
+ * nothing: each suggestion ends with the call that would act on it, for after
+ * somebody has read the records.
  */
 
 import * as supabase from "../services/supabase-client.js";
@@ -121,7 +121,10 @@ async function loadUsage(ids: string[]): Promise<UsageRow[]> {
 const call = (ids: string[], rest: string) =>
   `retire_record(${ids.length === 1 ? `id: "${shortId(ids[0])}"` : `ids: [${ids.map((id) => `"${shortId(id)}"`).join(", ")}]`}, ${rest})`;
 
-function fromReasons(entries: Map<string, Entry>, reasons: Map<string, Reason[]>): Suggestion[] {
+/** For a shell. A title can hold quotes, $ or backticks. */
+const quoted = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
+
+function fromReasons(entries: Map<string, Entry>, reasons: Map<string, Reason[]>, project: string): Suggestion[] {
   const suggestions: Suggestion[] = [];
   for (const [id, list] of reasons) {
     if (!entries.has(id)) continue;
@@ -146,7 +149,7 @@ function fromReasons(entries: Map<string, Entry>, reasons: Map<string, Reason[]>
       suggestions.push({
         reason: kind, ids: [id], quotes,
         why: `${times} it belongs to another project`,
-        apply: call([id], 'evidence: "<which project it belongs to>"'),
+        apply: `npx gitmem-mcp migrate-project --from ${quoted(project)} --to <that project> --match ${quoted(entries.get(id)!.title)} --dry-run`,
       });
     }
   }
@@ -229,7 +232,7 @@ export async function compactionSuggestions(params: CompactionSuggestionsParams)
     }
     const decisionMap = new Map(decisions.map((d) => [d.id, d]));
     const entries = new Map([...learningMap, ...decisionMap]);
-    const byReason = fromReasons(learningMap, reasonsFor(usage, [...entries.keys()]));
+    const byReason = fromReasons(learningMap, reasonsFor(usage, [...entries.keys()]), project);
     const suggestions = [
       ...byReason.filter((s) => s.reason === "corrected"),
       ...byReason.filter((s) => s.reason === "fixed"),

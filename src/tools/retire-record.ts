@@ -80,7 +80,7 @@ async function change(asked: string, verb: string, apply: () => Promise<Outcome>
       id: asked,
       error: message,
       display: wrapDisplay(
-        error instanceof LifecycleError ? `Not ${verb}: ${message} (nothing stored)` : `Failed: the record was not ${verb}. ${message}`
+        error instanceof LifecycleError ? `Not ${verb}: ${message} (nothing stored)` : `Failed: not ${verb}. ${message}`
       ),
       performance_ms: timer.stop(),
     };

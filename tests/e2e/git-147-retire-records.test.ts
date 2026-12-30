@@ -398,16 +398,22 @@ for (const target of STORES) {
       expect(await call("compaction_suggestions", { project, kind: "learnings" })).toContain("Nothing to suggest");
     });
 
-    it.skipIf(target.sql === null)("suggests a scar that an agent said was fixed, in the agent's words", async () => {
+    it.skipIf(target.sql === null)("suggests scars that agents dismissed as out of date, in the agents' words", async () => {
       const project = "said";
-      const id = await learning("Pangolin importer loses the last row", { project });
+      const fixed = await learning("Pangolin importer loses the last row", { project });
+      const elsewhere = await learning("Ibex's `tunnel` needs a $TOKEN", { project });
+      const answers = [
+        { id: fixed, plan: "change the pangolin importer", reason: "Already fixed in commit abc1234, which flushes the buffer before closing" },
+        { id: elsewhere, plan: "open the ibex tunnel", reason: "This is about a different project, there is no tunnel in this one" },
+      ];
       await freshServer();
       const start = await call("session_start", { project, force: true });
       const session = start.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)![0];
-      // One result: every scar shown has to be answered, or nothing is recorded.
-      expect(await call("recall", { plan: "change the pangolin importer", project, match_count: 1, similarity_threshold: 0.05 })).toContain("Pangolin");
-      const reason = "Already fixed in commit abc1234, which flushes the buffer before closing";
-      expect(await call("confirm_scars", { confirmations: [{ scar_id: id, decision: "N_A", evidence: reason }] })).toContain("ACCEPTED");
+      for (const { id, plan, reason } of answers) {
+        // One result: every scar shown has to be answered, or nothing is recorded.
+        expect(await call("recall", { plan, project, match_count: 1, similarity_threshold: 0.05 })).toContain(`id:${short(id)}`);
+        expect(await call("confirm_scars", { confirmations: [{ scar_id: id, decision: "N_A", evidence: reason }] })).toContain("ACCEPTED");
+      }
       const none = "none";
       expect(await call("session_close", {
         session_id: session, close_type: "standard", human_corrections: none,
@@ -416,12 +422,15 @@ for (const target of STORES) {
           scars_applied: [], institutional_memory_items: none, collaborative_dynamic: none, rapport_notes: none,
         },
       })).toContain("COMPLETE");
-      await expect.poll(async () => call("compaction_suggestions", { project }), { timeout: 15_000 }).toContain(reason);
+      await expect.poll(async () => call("compaction_suggestions", { project }), { timeout: 15_000 }).toContain("2 suggestions");
       const text = await call("compaction_suggestions", { project });
+      for (const { reason } of answers) expect(text).toContain(reason);
       expect(text).toContain("fixed or no longer true");
-      expect(text).toContain(`retire_record(id: "${short(id)}", evidence:`);
+      expect(text).toContain(`retire_record(id: "${short(fixed)}", evidence:`);
       expect(text).toContain("did not apply 1x");
-      expect((await row("learnings", id)).is_active).toBe(true);
+      // Still true somewhere, so it is moved, not retired. The title is safe to paste into a shell.
+      expect(text).toContain("migrate-project --from 'said' --to <that project> --match 'Ibex'\\''s `tunnel` needs a $TOKEN' --dry-run");
+      expect((await row("learnings", fixed)).is_active).toBe(true);
     });
 
     it("pages through the log", async () => {

@@ -12,7 +12,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe("quick-retrieve deadline (GIT-116)", () => {
   it("fires after the budget and not before", () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const expire = vi.fn();
     armDeadline(100, expire);
     vi.advanceTimersByTime(99);

@@ -55,7 +55,10 @@ async function startServer(): Promise<void> {
 const ticks = (n: number) => vi.advanceTimersByTimeAsync(n * 15 * 60_000 + 1000);
 
 beforeEach(async () => {
-  vi.useFakeTimers({ now: new Date("2026-12-28T12:00:00Z") });
+  vi.useFakeTimers({
+    now: new Date("2026-12-28T12:00:00Z"),
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "gitmem-refresh-"));
   vi.stubEnv("GITMEM_DIR", dir);
   vi.stubEnv("GITMEM_TIER", "pro");

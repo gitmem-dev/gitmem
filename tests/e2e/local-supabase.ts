@@ -17,7 +17,8 @@ import { Client } from "pg";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { GenericContainer, Network, Wait, type StartedNetwork, type StartedTestContainer } from "testcontainers";
 
-const POSTGREST_IMAGE = "public.ecr.aws/supabase/postgrest:v14.3";
+/** The same image in two registries: each refuses CI's shared addresses now and then ("Data limit exceeded"). */
+const POSTGREST_IMAGES = ["postgrest/postgrest:v14.3", "public.ecr.aws/supabase/postgrest:v14.3"];
 const JWT_SECRET = "local-test-secret-that-is-at-least-32-characters";
 const EMBEDDING_DIM = 1536;
 
@@ -96,7 +97,7 @@ export async function startLocalSupabase(options: { autoGrants: boolean }): Prom
     `);
   }
 
-  const postgrest: StartedTestContainer = await new GenericContainer(POSTGREST_IMAGE)
+  const startPostgrest = (image: string): Promise<StartedTestContainer> => new GenericContainer(image)
     .withNetwork(network)
     .withEnvironment({
       PGRST_DB_URI: "postgres://authenticator:authenticator@db:5432/postgres",
@@ -107,6 +108,10 @@ export async function startLocalSupabase(options: { autoGrants: boolean }): Prom
     .withExposedPorts(3000)
     .withWaitStrategy(Wait.forHttp("/", 3000))
     .start();
+  const postgrest = await startPostgrest(POSTGREST_IMAGES[0]).catch((error) => {
+    console.error(`[e2e] ${POSTGREST_IMAGES[0]} did not start, trying ${POSTGREST_IMAGES[1]}: ${error}`);
+    return startPostgrest(POSTGREST_IMAGES[1]);
+  });
   const upstream = `http://${postgrest.getHost()}:${postgrest.getMappedPort(3000)}`;
 
   const requests: StoreRequest[] = [];

@@ -39,7 +39,7 @@ vi.mock("../../../src/services/cache.js", () => {
     async getResult() { return null; }
     async setResult() {}
   }
-  return { CacheService, getCache: () => new CacheService() };
+  return { CacheService, getCache: () => new CacheService(), defaultCacheDir: () => "/tmp/gitmem-cache" };
 });
 
 // search_transcripts embeds the query first; the embedding is not under test.

@@ -51,6 +51,7 @@ import {
   sameDirectory,
 } from "../services/gitmem-dir.js";
 import { writePrivateFileSync } from "../services/private-file.js";
+import { replaceFileSync } from "../services/windows-files.js";
 
 /** Memory files merged by record id instead of skipped (GIT-100). */
 export const MERGED_FILES = ["learnings.json", "threads.json", "decisions.json", "sessions.json", "knowledge_triples.json"] as const;
@@ -375,7 +376,7 @@ function copyAndMerge(source: string, destination: string, dryRun: boolean): Mig
     const target = path.join(destination, p.name);
     const tmpFile = `${target}.migrate-${process.pid}.tmp`;
     fs.writeFileSync(tmpFile, JSON.stringify(p.merged, null, 2));
-    fs.renameSync(tmpFile, target);
+    replaceFileSync(tmpFile, target);
   }
   if (newConflicts.length > 0) {
     fs.writeFileSync(conflictsPath, JSON.stringify([...logged, ...newConflicts], null, 2));

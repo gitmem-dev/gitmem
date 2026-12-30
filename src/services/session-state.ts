@@ -19,6 +19,7 @@ import { getSessionPath, getGitmemDir, sanitizePathComponent } from "./gitmem-di
 import { findResumableSessionOnDisk, listActiveSessions, getRegistryFingerprint } from "./active-sessions.js";
 import { withLockSync } from "./file-lock.js";
 import { getWriterIdentity } from "./process-identity.js";
+import { replaceFileSync } from "./windows-files.js";
 import { ownerOf, sameSessionId } from "./scar-ownership.js";
 
 interface SessionContext {
@@ -198,7 +199,7 @@ function updateOwnSessionFile(
       mutate(data);
       const tmp = `${sessionFilePath}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-      fs.renameSync(tmp, sessionFilePath);
+      replaceFileSync(tmp, sessionFilePath);
       return { ok: true as const };
     });
   } catch (error) {

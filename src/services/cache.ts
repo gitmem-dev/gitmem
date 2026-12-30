@@ -14,9 +14,14 @@ import { join } from "path";
 import { getEffectTracker } from "./effect-tracker.js";
 
 // Default cache directory
-// Uses env var if set, otherwise falls back to user's home directory or /tmp
-const DEFAULT_CACHE_DIR = process.env.GITMEM_CACHE_DIR ||
-  (process.env.HOME ? `${process.env.HOME}/.cache/gitmem` : "/tmp/gitmem-cache");
+// Uses env var if set, otherwise falls back to user's home directory or /tmp.
+// GIT-136: Windows sets USERPROFILE, not HOME. Without it the cache went to
+// C:\tmp, which other accounts can read.
+export function defaultCacheDir(): string {
+  const home = process.env.HOME || process.env.USERPROFILE;
+  return process.env.GITMEM_CACHE_DIR || (home ? join(home, ".cache", "gitmem") : "/tmp/gitmem-cache");
+}
+const DEFAULT_CACHE_DIR = defaultCacheDir();
 
 // TTL values in milliseconds
 const TTL = {
@@ -477,7 +482,11 @@ export class CacheService {
    */
   private keyToFilename(key: string): string {
     // Replace unsafe chars with underscores, keep it readable
-    return key.replace(/[^a-zA-Z0-9_:-]/g, "_") + ".json";
+    const name = key.replace(/[^a-zA-Z0-9_:-]/g, "_") + ".json";
+    // GIT-136: every key holds ":", which Windows does not allow in a file name,
+    // so no result was ever cached there. "=" is allowed and is never in a name
+    // made above, so two keys cannot end up sharing a file because of it.
+    return process.platform === "win32" ? name.replace(/:/g, "=") : name;
   }
 }
 

@@ -13,7 +13,7 @@
  * scripts (committed settings refer to them by relative path).
  */
 
-import { join } from "path";
+import { join, sep } from "path";
 import { homedir } from "os";
 
 /** The root the server reads. */
@@ -30,5 +30,5 @@ export function repoGitmemDir(cwd = process.cwd()) {
 /** A path shortened to ~ for display. */
 export function displayPath(p) {
   const home = homedir();
-  return p === home || p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
+  return p === home || p.startsWith(home + sep) ? "~" + p.slice(home.length) : p;
 }

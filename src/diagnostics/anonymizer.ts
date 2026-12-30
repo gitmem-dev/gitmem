@@ -46,7 +46,7 @@ const PATTERNS = {
   EMAIL: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g,
 
   // File paths (home directory)
-  HOME_PATH: /(?:\/Users\/[^\/\s]+|\/home\/[^\/\s]+|C:\\Users\\[^\\]+)/gi,
+  HOME_PATH: /(?:\/Users\/[^\/\s]+|\/home\/[^\/\s]+|[A-Z]:\\Users\\[^\\]+)/gi,
 
   // UUIDs (may be session/user IDs)
   UUID: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
@@ -81,7 +81,7 @@ export function anonymizePath(filepath: string): string {
   let result = filepath
     .replace(/\/Users\/[^\/]+/g, "~")
     .replace(/\/home\/[^\/]+/g, "~")
-    .replace(/C:\\Users\\[^\\]+/gi, "~");
+    .replace(/[A-Z]:\\Users\\[^\\]+/gi, "~");
 
   // Normalize .gitmem paths
   if (result.includes(".gitmem") || result.includes(".cache/gitmem")) {

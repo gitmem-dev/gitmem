@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-30
+
+Less noise, mostly for new users. Update the package and restart your editor. Nothing to change on the database, on any
+version since 1.8.0.
+
 ### Changed
 
 - **New installs start with an empty memory.** `init` used to add 12 general lessons, and early recalls showed little
